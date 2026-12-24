@@ -89,7 +89,7 @@ const TRACKS = [
     decor: ['☁️', '熱氣球', '🏯', '🪁', '☁️'],
     pts: [[1000,280],[1600,400],[1750,900],[1400,1100],[1700,1450],[1300,1800],[800,1700],[400,1800],[250,1300],[600,1000],[300,650],[550,350]] },
 ];
-const DIFFS = [{ n: '輕鬆', m: 0.70 }, { n: '普通', m: 0.82 }, { n: '厲害', m: 0.93 }];
+const DIFFS = [{ n: '輕鬆', m: 0.70 }, { n: '普通', m: 0.82 }, { n: '厲害', m: 0.93 }, { n: '超快', m: 0.9, sp: 1.2 }];
 const ITEM_ICON = { rocket: '🚀', rainbow: '🌈', slime: '🟢', ball: '⚽', shield: '🫧', bolt: '⚡', rocket3: '🚀🚀🚀', magnet: '🧲', bees: '🐝', tornado: '🌪️', trumpet: '📯', ghost: '👻' };
 
 /* ---------------- 賽道幾何 ---------------- */
@@ -610,7 +610,7 @@ function startRace() {
   });
   makeViews();
   views.forEach((v, i) => { const k = humans[i]; v.cam.a = k.a; v.cam.x = k.x - Math.cos(k.a) * CAMD; v.cam.y = k.y - Math.sin(k.a) * CAMD; });
-  raceT = -3.6; endT = 0; lastCount = 9; paused = false; state = 'race';
+  raceT = -7.2; endT = 0; lastCount = 9; paused = false; state = 'race';
   audioInit(); engineStart(nPlayers);
 }
 function toMenu() { state = 'menu'; paused = false; players.forEach(p => p.ready = false); engineStop(); }
@@ -733,8 +733,9 @@ function updateKart(k, inp, dt) {
     const dx = k.x - r.x, dy = k.y - r.y;
     if (Math.abs(dx * r.tx + dy * r.ty) < 16 && Math.abs(-dx * r.ty + dy * r.tx) < ROAD_W * .46) { k.airT = .75; k.trick = k.human < 0 && Math.random() < .5; k.driftDir = 0; k.driftT = 0; if (k.human >= 0) { sfx.pop(); const v = views[k.human]; v.msg = '按甩尾鍵做特技！'; v.msgT = .7; } break; }
   }
-  let max = MAXS * k.maxMul * (1 + k.stars * .008); if (fast) max *= 1.4; else if (!road) max *= .45; if (k.tinyT > 0) max *= .6;
-  if (inp.accel) k.speed += ACC * dt;
+  const SP = DIFFS[diffIdx].sp || 1;
+  let max = MAXS * SP * k.maxMul * (1 + k.stars * .008); if (fast) max *= 1.4; else if (!road) max *= .45; if (k.tinyT > 0) max *= .6;
+  if (inp.accel) k.speed += ACC * SP * dt;
   else if (k.speed > 0) k.speed = Math.max(0, k.speed - 80 * dt);
   else k.speed = Math.min(0, k.speed + 80 * dt);
   if (inp.brake) k.speed -= (k.speed > 0 ? 380 : 140) * dt;
@@ -778,6 +779,7 @@ function updateKart(k, inp, dt) {
   if (!k.finished && k.lap > LAPS) { k.finished = true; k.time = raceT; finishOrder.push(k); if (k.human >= 0) { sfx.win(); k.item = null; if (!bestT[T.name] || raceT < bestT[T.name]) { bestT[T.name] = raceT; newRec = k; try { localStorage.setItem('ak_best', JSON.stringify(bestT)); } catch (e) {} } } }
 }
 function updateRace(ins, dt) {
+  if (raceT < -3.6 && ins.some(s => s && s.p && (s.p.item || s.p.drift))) raceT = -3.6; // 開場巡禮可以按道具鍵或甩尾鍵跳過
   raceT += dt; boltT = Math.max(0, boltT - dt);
   const cnt = Math.ceil(-raceT);
   if (cnt !== lastCount) { if (cnt >= 1 && cnt <= 3) sfx.tick(); if (cnt === 0 && lastCount === 1) { sfx.go(); // 火箭起跑：倒數到 2 之後才按住加速
@@ -848,12 +850,17 @@ function updateRace(ins, dt) {
   // 名次
   const order = karts.slice().sort((a, b) => (a.finished || b.finished) ? (a.finished && b.finished ? finishOrder.indexOf(a) - finishOrder.indexOf(b) : a.finished ? -1 : 1) : b.prog - a.prog);
   order.forEach((k, i) => k.place = i + 1);
+  for (const k of humans) { if (going && raceT > 4 && !k.finished && k.place < k.pp && views[k.human].msgT <= 0) { const v = views[k.human]; v.msg = '超車！第 ' + k.place + ' 名'; v.msgT = 1; sfx.star(); } k.pp = k.place; }
   // 鏡頭與引擎聲
   views.forEach((v, i) => {
     const k = humans[i], c = v.cam;
     if (k.snap) { c.a = k.a; k.snap = false; }
     c.a += angDiff(k.a - k.driftDir * .22, c.a) * Math.min(1, dt * 7);
     c.x = k.x - Math.cos(c.a) * CAMD; c.y = k.y - Math.sin(c.a) * CAMD;
+    if (raceT < -3.6) { // 開場：鏡頭沿著賽道飛三段
+      const q = (raceT + 7.2) / 1.2, seg = Math.min(2, Math.floor(q)), fj = T.N * [.2, .5, .76][seg] + (q - seg) * 22, j = Math.floor(fj) % T.N, j2 = (j + 1) % T.N, fr = fj - Math.floor(fj);
+      c.a = Math.atan2(T.ty[j], T.tx[j]) + Math.sin(q * 2.6) * .12; c.x = T.wx[j] + (T.wx[j2] - T.wx[j]) * fr - Math.cos(c.a) * CAMD; c.y = T.wy[j] + (T.wy[j2] - T.wy[j]) * fr - Math.sin(c.a) * CAMD; k.snap = true;
+    }
     v.msgT = Math.max(0, v.msgT - dt);
     v.fz += ((k.boostT > 0 || k.rainbowT > 0 ? 1 : 0) - v.fz) * Math.min(1, dt * 5); v.f = v.f0 * (1 - .14 * v.fz); // 衝刺時視野拉寬
     const wrong = Math.cos(k.a) * T.tx[k.wi] + Math.sin(k.a) * T.ty[k.wi] < -.3 && k.speed > 30 && !k.finished;
@@ -991,6 +998,7 @@ function renderView(v, me, vi) {
       ctx.shadowBlur = 0;
       if (k.boostT > 0 || k.rainbowT > 0) for (const sx of [-.15, .15]) { const r = px * rnd(.06, .1); ctx.fillStyle = 'rgba(255,120,30,.9)'; ctx.beginPath(); ctx.arc(px * sx, -px * .09, r, 0, 7); ctx.fill(); ctx.fillStyle = '#fff2a0'; ctx.beginPath(); ctx.arc(px * sx, -px * .09, r * .5, 0, 7); ctx.fill(); }
       ctx.restore();
+      if (k.spinT > 0) for (let q = 0; q < 3; q++) { const an = gTime * 9 + q * 2.09, z = clamp(px * .3, u * 2, u * 7); ctx.drawImage(emojiSprite('⭐'), o.X + Math.cos(an) * px * .5 - z / 2, o.Y - px * 1.15 + Math.sin(an) * px * .14 - z / 2, z, z); }
       if (k.waveT > 0) { const wr = px * (3.2 - k.waveT * 5.4); ctx.strokeStyle = 'rgba(255,220,80,' + Math.min(1, k.waveT * 2.5) + ')'; ctx.lineWidth = px * .08; ctx.beginPath(); ctx.ellipse(o.X, o.Y, wr, wr * .3, 0, 0, 7); ctx.stroke(); }
       if (k.hornT > 0) txt('叭叭！', o.X + px * .55, o.Y - px * (1.25 + (.7 - k.hornT) * .3), clamp(px * .22, u * 2.4, u * 5), '#ffd94a');
       if (k.shieldT > 0) { ctx.globalAlpha = .5 + Math.sin(gTime * 6) * .12; ctx.drawImage(emojiSprite('🫧'), o.X - px * .8, o.Y - px * 1.4 - hop, px * 1.6, px * 1.6); ctx.globalAlpha = 1; }
@@ -1006,6 +1014,7 @@ function renderView(v, me, vi) {
     }
   }
   weather(v, u);
+  if (me.spinT > 0) { ctx.fillStyle = 'rgba(255,70,70,' + (me.spinT * .22) + ')'; ctx.fillRect(v.x, v.y, v.w, v.h); }
   if (me.finished) confetti(v.x, v.y, v.w, v.h, gTime, u);
   // HUD
   const k = me, pad = u * 3;
@@ -1049,7 +1058,7 @@ function renderView(v, me, vi) {
     for (let n = 0; n < 3; n++) { const on = n < lit; ctx.shadowColor = col; ctx.shadowBlur = on ? u * 4 : 0; ctx.fillStyle = on ? col : '#2a3050'; ctx.beginPath(); ctx.arc(cx + (n - 1) * u * 10, cy - u * 10, u * 3.8, 0, 7); ctx.fill(); }
     ctx.shadowBlur = 0;
   };
-  if (raceT < 0) { const c = Math.ceil(-raceT); lamps(c <= 3 ? 4 - c : 0, '#ff4040'); if (c <= 3) txt(String(c), cx, cy + u * 6, u * 16, '#ffd94a'); else txt('準備…', cx, cy + u * 8, u * 10); }
+  if (raceT < 0) { const c = Math.ceil(-raceT); if (raceT >= -3.6) lamps(c <= 3 ? 4 - c : 0, '#ff4040'); if (c <= 3) txt(String(c), cx, cy + u * 6, u * 16, '#ffd94a'); else if (raceT < -3.6) { txt(T.name, cx, v.y + v.h * .3, Math.min(u * 11, v.w * .8 / T.name.length), '#ffd94a'); if (cup.on) txt('第 ' + (cup.race + 1) + ' 場 / 共 3 場', cx, v.y + v.h * .42, u * 4.2); } else txt('準備…', cx, cy + u * 8, u * 10); }
   else if (raceT < 1) { lamps(3, '#4dff6a'); txt(k.sb ? '火箭起跑！' : '出發！', cx, cy + u * 9, k.sb ? u * 13 : u * 16, k.sb ? '#ffd94a' : '#6dff7a'); }
   else if (k.finished) {
     const t0 = raceT - k.time;
@@ -1140,7 +1149,7 @@ function drawMenu(dv, pads) {
   txt(cup.on ? TRACKS.slice(cup.base, cup.base + 3).map(t => t.name.slice(2)).join(' → ') : '◀ ' + tr.name + ' ▶', sx + u * 21, u * 25.8, u * 4.8, '#fff', 'left');
   txt('X 鍵（鍵盤 R）切換：單場或盃賽（共 4 個盃）', sx + u * 21, u * 31, u * 2.3, '#ffd94a', 'left', false);
   txt('LB / RB 換賽道（鍵盤 Q / E）', sx + sw - u * 3, u * 21, u * 2.3, '#bcd', 'right', false);
-  txt('電腦強度：' + DIFFS[diffIdx].n, sx + sw - u * 3, u * 26, u * 3.4, '#9f9', 'right');
+  txt('難度：' + DIFFS[diffIdx].n, sx + sw - u * 3, u * 26, u * 3.4, '#9f9', 'right');
   txt('Y 鍵切換（鍵盤 T）', sx + sw - u * 3, u * 30.5, u * 2.3, '#bcd', 'right', false);
   // 玩家卡片
   const slots = single ? 1 : 4, gap = u * 2.5, cw = Math.min((CW - u * 8 - gap * (slots - 1)) / slots, u * 42), total = cw * slots + gap * (slots - 1);
