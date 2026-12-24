@@ -230,6 +230,8 @@ function buildTrack(idx) {
       g.restore();
     });
     tr.tex = new Uint32Array(g.getImageData(0, 0, WORLD, WORLD).data.buffer);
+    { const mk = n => { const m = document.createElement('canvas'); m.width = m.height = n; const q = m.getContext('2d', { willReadFrequently: true }); q.imageSmoothingQuality = 'high'; q.drawImage(c, 0, 0, n, n); return new Uint32Array(q.getImageData(0, 0, n, n).data.buffer); };
+      tr.tex2 = mk(WORLD / 2); tr.tex4 = mk(WORLD / 4); } // 遠景用的縮小版
     tr.outCol = tr.tex[0];
     // 路面遮罩 (512 格)
     const mc = document.createElement('canvas'); mc.width = mc.height = 512;
@@ -1014,16 +1016,22 @@ function updateRace(ins, dt) {
 }
 
 /* ---------------- 繪圖：地面 (Mode-7 式透視) ---------------- */
-function renderGround(v) {
-  const cam = v.cam, W = v.W, H = v.H, hz = v.hz, buf = v.buf, tex = T.tex, out = T.outCol, f = v.f;
-  const cs = Math.cos(cam.a), sn = Math.sin(cam.a);
+function renderGround(v) { // 地面：整數定點取樣；遠處改用縮小過的貼圖，不閃爍也比較快
+  const cam = v.cam, W = v.W, H = v.H, hz = v.hz, buf = v.buf, out = T.outCol, f = v.f;
+  const cs = Math.cos(cam.a), sn = Math.sin(cam.a), t1 = T.tex, t2 = T.tex2, t4 = T.tex4;
   for (let y = hz + 1; y < H; y++) {
     const dist = CAMH * f / (y - hz), step = dist / f;
-    const dx = -sn * step, dy = cs * step;
-    let wx = cam.x + cs * dist - dx * W / 2, wy = cam.y + sn * dist - dy * W / 2, o = y * W;
-    for (let x = 0; x < W; x++) {
-      buf[o++] = (wx >= 0 && wy >= 0 && wx < WORLD && wy < WORLD) ? tex[((wy | 0) << 11) + (wx | 0)] : out;
-      wx += dx; wy += dy;
+    const dxf = -sn * step, dyf = cs * step, x0 = cam.x + cs * dist - dxf * W / 2, y0 = cam.y + sn * dist - dyf * W / 2;
+    const x1 = x0 + dxf * (W - 1), y1 = y0 + dyf * (W - 1);
+    const lv = !t2 || step < 1.6 ? 0 : step < 3.2 ? 1 : 2, tex = lv === 0 ? t1 : lv === 1 ? t2 : t4, sh = 11 - lv, fx = 16 + lv;
+    let wx = Math.round(x0 * 65536), wy = Math.round(y0 * 65536), o = y * W; const dx = Math.round(dxf * 65536), dy = Math.round(dyf * 65536);
+    if (x0 >= 1 && y0 >= 1 && x1 >= 1 && y1 >= 1 && x0 < WORLD - 1 && y0 < WORLD - 1 && x1 < WORLD - 1 && y1 < WORLD - 1) {
+      for (let x = 0; x < W; x++) { buf[o++] = tex[((wy >> fx) << sh) + (wx >> fx)]; wx += dx; wy += dy; }
+    } else if ((x0 < 0 && x1 < 0) || (y0 < 0 && y1 < 0) || (x0 >= WORLD && x1 >= WORLD) || (y0 >= WORLD && y1 >= WORLD)) {
+      buf.fill(out, o, o + W);
+    } else {
+      const lim = WORLD * 65536;
+      for (let x = 0; x < W; x++) { buf[o++] = (wx >= 0 && wy >= 0 && wx < lim && wy < lim) ? tex[((wy >> fx) << sh) + (wx >> fx)] : out; wx += dx; wy += dy; }
     }
   }
   v.octx.putImageData(v.img, 0, 0);
