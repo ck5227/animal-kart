@@ -1318,6 +1318,8 @@ function drawMenu(dv, pads) {
     txt('◀ ▶ 選擇　　A 鍵（鍵盤：空白鍵 / Enter）確認', CW / 2, u * 71, Math.min(u * 3.4, CW * .026));
     txt(nPads ? '🎮 已連線手把：' + nPads + ' 支　·　A/B 位置相反？按那支手把的 SELECT（−）鍵對調' : '🎮 還沒偵測到手把：請按手把上任一鍵', CW / 2, u * 76.5, u * 2.8, nPads ? '#9f9' : '#fd8');
     txt('F 全螢幕 · M 靜音', CW - u * 2, u * 2.5, u * 2.2, '#fff', 'right', false);
+    { const ms = todayMissions(), nd = ms.filter(m => daily.done[m[0]]).length; txt('今日任務 ' + nd + ' / 3' + (daily.crowns ? '　👑 × ' + daily.crowns : ''), CW - u * 2, u * 6.4, u * 2.4, '#ffd94a', 'right');
+      ms.forEach((m, i) => txt((daily.done[m[0]] ? '✔ ' : '· ') + m[1], CW - u * 2, u * (9.9 + i * 3.3), u * 2.4, daily.done[m[0]] ? '#9f9' : '#fff', 'right')); }
     { const got = STICKERS.filter(x => stickers[x[0]]).length; txt('貼紙簿 ' + got + ' / ' + STICKERS.length, u * 2, u * 2.5, u * 2.4, '#ffd94a', 'left');
       STICKERS.forEach((x, i) => { const sx = u * (3.5 + (i % 6) * 4.4), sy = u * (7 + Math.floor(i / 6) * 4.4); ctx.globalAlpha = stickers[x[0]] ? 1 : .22; icon('⭐', sx, sy, u * 3.8); ctx.globalAlpha = 1; }); }
     ['動物盃', '星光盃', '夢幻盃', '天空盃', '歡樂盃', '探險盃'].forEach((nm, i) => { // 獎盃收藏
@@ -1336,10 +1338,14 @@ function drawMenu(dv, pads) {
   // 賽道列
   const sw = Math.min(CW * .86, u * 120), sx = CW / 2 - sw / 2;
   panel(sx, u * 17, sw, u * 17, '#ffd94a');
+  if (imgOK(SKYIMG[tr.style])) { const im = SKYIMG[tr.style], bw = sw - u * 1.6, bh = u * 15.4, bx = sx + u * .8, by = u * 17.8; ctx.save(); rr(ctx, bx, by, bw, bh, u * 2.4); ctx.clip();
+    const iw = bh * im.naturalWidth / im.naturalHeight, off = (gTime * u * 1.2) % (iw * 2);
+    for (let x = bx - off, n = 0; x < bx + bw; x += iw, n++) { if (x + iw < bx) continue; if (n & 1) { ctx.save(); ctx.translate(x + iw, 0); ctx.scale(-1, 1); ctx.drawImage(im, 0, by, iw + 1, bh); ctx.restore(); } else ctx.drawImage(im, x, by, iw + 1, bh); }
+    const dg = ctx.createLinearGradient(bx, 0, bx + bw, 0); dg.addColorStop(0, 'rgba(10,18,50,.82)'); dg.addColorStop(.55, 'rgba(10,18,50,.5)'); dg.addColorStop(1, 'rgba(10,18,50,.72)'); ctx.fillStyle = dg; ctx.fillRect(bx, by, bw, bh); ctx.restore(); }
   ctx.drawImage(tr.mini, sx + u * 3, u * 18.5, u * 14, u * 14);
   txt(cup.on ? ['動物盃', '星光盃', '夢幻盃', '天空盃', '歡樂盃', '探險盃'][cup.base / 3] + '（三場積分賽）' : starMode ? '星星收集賽（90 秒撿最多星星）' : battle ? '愛心對戰（每人 3 顆愛心）' : '單場比賽', sx + u * 21, u * 20.6, u * 2.8, cup.on ? '#ffd94a' : battle ? '#ff9ab0' : '#bcd', 'left', false);
   txt(cup.on ? TRACKS.slice(cup.base, cup.base + 3).map(t => t.name.slice(2)).join(' → ') : '◀ ' + tr.name + ' ▶', sx + u * 21, u * 25.8, u * 4.8, '#fff', 'left');
-  txt('X 鍵（鍵盤 R）切換：單場、盃賽或愛心對戰', sx + u * 21, u * 31, u * 2.3, '#ffd94a', 'left', false);
+  txt('X 鍵（鍵盤 R）切換：單場、盃賽、愛心對戰、星星收集賽', sx + u * 21, u * 31, u * 2.3, '#ffd94a', 'left', false);
   txt('LB / RB 換賽道（鍵盤 Q / E）', sx + sw - u * 3, u * 21, u * 2.3, '#bcd', 'right', false);
   txt('難度：' + DIFFS[diffIdx].n, sx + sw - u * 3, u * 26, u * 3.4, '#9f9', 'right');
   txt('Y 鍵切換（鍵盤 T）', sx + sw - u * 3, u * 30.5, u * 2.3, '#bcd', 'right', false);
@@ -1371,7 +1377,7 @@ function drawResults() {
   ctx.fillStyle = 'rgba(8,14,40,.78)'; ctx.fillRect(0, 0, CW, CH);
   txt(cup.on ? '🏆 第 ' + (cup.race + 1) + ' 場：' + T.name + ' 🏆' : starMode ? '🏆 星星收集賽結果 🏆' : battle ? '🏆 對戰結果 🏆' : '🏆 比賽結果 🏆', CW / 2, u * 11, cup.on ? u * 6.5 : u * 8, '#ffd94a');
   if (!battle && bestT[T.name]) txt(newRec ? '⭐ 新紀錄！' + newRec.char.n + ' ' + fmtT(bestT[T.name]) + ' ⭐' : T.name + ' 最佳紀錄 ' + fmtT(bestT[T.name]), CW / 2, u * 17.6, u * 3.2, newRec ? 'hsl(' + ((gTime * 200) % 360) + ',100%,75%)' : '#cfe', 'center', !!newRec);
-  if (newStick.length) txt('⭐ 新貼紙：' + newStick.join('、') + ' ⭐', CW / 2, u * 85.6, Math.min(u * 3.4, CW * .9 / (newStick.join('、').length + 8)), 'hsl(' + ((gTime * 200) % 360) + ',100%,78%)');
+  if (newStick.length) txt('⭐ 達成：' + newStick.join('、') + ' ⭐', CW / 2, u * 85.6, Math.min(u * 3.4, CW * .9 / (newStick.join('、').length + 8)), 'hsl(' + ((gTime * 200) % 360) + ',100%,78%)');
   const order = karts.slice().sort((a, b) => a.place - b.place), w = Math.min(CW * .7, u * 110), x = CW / 2 - w / 2;
   order.forEach((k, i) => {
     const y = u * 22 + i * u * 10.5;
@@ -1388,10 +1394,29 @@ let bestT = {}, newRec = null; try { bestT = JSON.parse(localStorage.getItem('ak
 // 貼紙簿：完成小任務就拿到貼紙
 const STICKERS = [['win', '第一名'], ['rocket', '火箭起跑'], ['stars', '星星滿滿'], ['trick', '特技高手'], ['pink', '甩尾大師'], ['draft', '尾流達人'], ['clean', '完美比賽'], ['items', '道具王'], ['record', '新紀錄'], ['fast', '超快冠軍'], ['battle', '對戰贏家'], ['cup', '盃賽金牌'], ['short', '捷徑探險家'], ['starking', '星星大王'], ['giant', '大巨人'], ['world', '環遊世界']];
 let stickers = {}, newStick = []; try { stickers = JSON.parse(localStorage.getItem('ak_stickers') || '{}'); } catch (e) {}
+// 每日任務：每天從這裡面挑三個，全部完成拿一頂皇冠
+const MISSIONS = [['win', '拿到第一名', k => k.place === 1 && !k.out], ['stars', '撿滿 10 顆星星', k => k.stars >= 10], ['items', '一場用 4 個道具', k => (k.nUse || 0) >= 4], ['trick', '做 2 次特技', k => (k.nTrick || 0) >= 2],
+  ['short', '走一次捷徑', k => k.usedShort], ['clean', '整場不被打到', k => !battle && !k.nSpin && k.finished], ['starmode', '玩一場星星收集賽', () => starMode], ['battle', '玩一場愛心對戰', () => battle && !starMode], ['cup', '比一場盃賽', () => cup.on]];
+let daily = { d: '', done: {}, got: 0, crowns: 0 };
+try { daily = Object.assign(daily, JSON.parse(localStorage.getItem('ak_daily') || '{}')); } catch (e) {}
+function todayMissions() {
+  const dt = new Date(), d = dt.getFullYear() + '-' + (dt.getMonth() + 1) + '-' + dt.getDate();
+  if (daily.d !== d) { daily.d = d; daily.done = {}; daily.got = 0; }
+  let h = 0; for (const c of d) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  const pool = MISSIONS.slice(), out = []; for (let i = 0; i < 3; i++) { h = (h * 1103515245 + 12345) >>> 0; out.push(pool.splice(h % pool.length, 1)[0]); }
+  return out;
+}
+function checkMissions(k) {
+  const ms = todayMissions();
+  for (const m of ms) if (!daily.done[m[0]] && m[2](k)) { daily.done[m[0]] = 1; newStick.push('任務「' + m[1] + '」'); }
+  if (!daily.got && ms.every(m => daily.done[m[0]])) { daily.got = 1; daily.crowns = (daily.crowns || 0) + 1; newStick.push('今日任務全部完成，皇冠 +1'); }
+  try { localStorage.setItem('ak_daily', JSON.stringify(daily)); } catch (e) {}
+}
 function giveSticker(id) { if (stickers[id]) return; stickers[id] = 1; newStick.push(STICKERS.find(x => x[0] === id)[1]); try { localStorage.setItem('ak_stickers', JSON.stringify(stickers)); } catch (e) {} }
 function checkStickers() {
   newStick = [];
   for (const k of humans) {
+    checkMissions(k);
     if (k.usedShort) giveSticker('short'); if (k.usedGiant) giveSticker('giant');
     { let pl = {}; try { pl = JSON.parse(localStorage.getItem('ak_played') || '{}'); } catch (e) {} pl[T.name] = 1; try { localStorage.setItem('ak_played', JSON.stringify(pl)); } catch (e) {} if (TRACKS.every(t => pl[t.name])) giveSticker('world'); }
     if (battle) { if (starMode && k.stars >= 40) giveSticker('starking'); if (k.place === 1 && !k.out) giveSticker('battle'); continue; }
