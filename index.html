@@ -161,6 +161,18 @@ function buildTrack(idx) {
     const cell = ROAD_W / 10;
     for (let r = 0; r < 2; r++) for (let q = 0; q < 10; q++) { g.fillStyle = (r + q) & 1 ? '#111' : '#fff'; g.fillRect(r * cell - cell, -ROAD_W / 2 + q * cell, cell, cell); }
     g.restore();
+    // 跳台
+    tr.ramps = [];
+    [.47, .71].forEach(f => {
+      const i = Math.floor(tr.N * f), x = tr.wx[i], y = tr.wy[i];
+      tr.ramps.push({ x, y, tx: tr.tx[i], ty: tr.ty[i] });
+      g.save(); g.translate(x, y); g.rotate(Math.atan2(tr.ty[i], tr.tx[i]));
+      const cols = ['#ff5f5f', '#ffb52e', '#ffe94a', '#5fcf6a', '#4aa3ff', '#a77bff'];
+      cols.forEach((c, n) => { g.fillStyle = c; g.fillRect(-18 + n * 6, -ROAD_W * .46, 6.5, ROAD_W * .92); });
+      g.strokeStyle = '#fff'; g.lineWidth = 3; g.strokeRect(-18, -ROAD_W * .46, 36, ROAD_W * .92);
+      g.fillStyle = 'rgba(255,255,255,.85)'; for (const o of [-36, 0, 36]) { g.beginPath(); g.moveTo(10, o); g.lineTo(-8, o - 10); g.lineTo(-8, o + 10); g.fill(); }
+      g.restore();
+    });
     // 加速板
     tr.pads = [];
     [.3, .55, .78].forEach((f, n) => {
@@ -569,7 +581,7 @@ function newKart(char, human, slot) {
   return { x: T.wx[idx] - T.ty[idx] * lat, y: T.wy[idx] + T.tx[idx] * lat, a: Math.atan2(T.ty[idx], T.tx[idx]), speed: 0, steer: 0,
     char: CHARS[char], human, wi: idx, lap: 0, prog: 0, dist: 0, finished: false, time: 0, place: slot + 1,
     item: null, rollT: 0, boostT: 0, spinT: 0, invT: 0, rainbowT: 0, driftDir: 0, driftT: 0, hop: 0, offT: 0,
-    aiOff: rnd(-35, 35), aiItemT: 0, aiVar: rnd(-.03, .03), maxMul: 1, stars: 0, padT: 0, rev: null, sb: false, shieldT: 0, tinyT: 0, r3: 0, draftT: 0, hornT: 0, ghostT: 0, waveT: 0 };
+    aiOff: rnd(-35, 35), aiItemT: 0, aiVar: rnd(-.03, .03), maxMul: 1, stars: 0, padT: 0, rev: null, sb: false, shieldT: 0, tinyT: 0, r3: 0, draftT: 0, hornT: 0, ghostT: 0, waveT: 0, airT: 0, trick: false };
 }
 function startRace() {
   nPlayers = players.length;
@@ -590,6 +602,7 @@ function startRace() {
     const i = Math.floor(T.N * f);
     for (const lat of [-40, 0, 40]) boxes.push({ x: T.wx[i] - T.ty[i] * lat, y: T.wy[i] + T.tx[i] * lat, t: 0 });
   }
+  newRec = null;
   stars = []; // 路上的星星：撿越多跑越快
   [.1, .24, .36, .5, .61, .72, .83].forEach((f, n) => {
     const lat = [-35, 30, 0, -30, 35, 0, -35, 30][n];
@@ -712,6 +725,14 @@ function updateKart(k, inp, dt) {
   const road = onRoad(k.x, k.y), fast = k.boostT > 0 || k.rainbowT > 0;
   k.padT = Math.max(0, k.padT - dt);
   if (!k.padT) for (const p of T.pads) if (Math.hypot(k.x - p.x, k.y - p.y) < 27) { k.boostT = Math.max(k.boostT, 1); k.padT = .8; k.hop = .2; if (k.human >= 0) sfx.boost(); }
+  if (k.airT > 0) { // 在空中：按甩尾鍵做特技，落地加速
+    if (inp.p.drift && !k.trick) { k.trick = true; if (k.human >= 0) sfx.star(); }
+    k.airT -= dt;
+    if (k.airT <= 0) { k.airT = 0; if (k.trick) { k.boostT = Math.max(k.boostT, 1.1); if (k.human >= 0) { sfx.boost(); const v = views[k.human]; v.msg = '特技加速！'; v.msgT = 1.2; } } k.trick = false; }
+  } else if (k.speed > 120 && k.spinT <= 0) for (const r of T.ramps) {
+    const dx = k.x - r.x, dy = k.y - r.y;
+    if (Math.abs(dx * r.tx + dy * r.ty) < 16 && Math.abs(-dx * r.ty + dy * r.tx) < ROAD_W * .46) { k.airT = .75; k.trick = k.human < 0 && Math.random() < .5; k.driftDir = 0; k.driftT = 0; if (k.human >= 0) { sfx.pop(); const v = views[k.human]; v.msg = '按甩尾鍵做特技！'; v.msgT = .7; } break; }
+  }
   let max = MAXS * k.maxMul * (1 + k.stars * .008); if (fast) max *= 1.4; else if (!road) max *= .45; if (k.tinyT > 0) max *= .6;
   if (inp.accel) k.speed += ACC * dt;
   else if (k.speed > 0) k.speed = Math.max(0, k.speed - 80 * dt);
@@ -723,7 +744,7 @@ function updateKart(k, inp, dt) {
   // 甩尾
   k.steer += (inp.steer - k.steer) * Math.min(1, dt * 12);
   if (k.driftDir === 0) {
-    if (inp.p.drift && Math.abs(inp.steer) > .3 && k.speed > 110) { k.driftDir = Math.sign(inp.steer); k.driftT = 0; k.hop = .2; }
+    if (inp.p.drift && k.airT <= 0 && Math.abs(inp.steer) > .3 && k.speed > 110) { k.driftDir = Math.sign(inp.steer); k.driftT = 0; k.hop = .2; }
   } else if (inp.drift && k.speed > 80) {
     k.driftT += dt;
   } else {
@@ -754,7 +775,7 @@ function updateKart(k, inp, dt) {
   // 跑太遠 → 自動拉回賽道
   if (k.dist > ROAD_W * 1.7) k.offT += dt; else k.offT = 0;
   if (k.offT > 1.2) { k.x = T.wx[k.wi]; k.y = T.wy[k.wi]; k.a = Math.atan2(T.ty[k.wi], T.tx[k.wi]); k.speed = 0; k.offT = 0; k.invT = 1.5; k.driftDir = 0; k.snap = true; }
-  if (!k.finished && k.lap > LAPS) { k.finished = true; k.time = raceT; finishOrder.push(k); if (k.human >= 0) { sfx.win(); k.item = null; } }
+  if (!k.finished && k.lap > LAPS) { k.finished = true; k.time = raceT; finishOrder.push(k); if (k.human >= 0) { sfx.win(); k.item = null; if (!bestT[T.name] || raceT < bestT[T.name]) { bestT[T.name] = raceT; newRec = k; try { localStorage.setItem('ak_best', JSON.stringify(bestT)); } catch (e) {} } } }
 }
 function updateRace(ins, dt) {
   raceT += dt; boltT = Math.max(0, boltT - dt);
@@ -913,8 +934,13 @@ function renderView(v, me, vi) {
     ctx.fillStyle = sg; ctx.fillRect(sx - r * 4.5, sy - r * 4.5, r * 9, r * 9);
     ctx.fillStyle = '#fffbe0'; ctx.beginPath(); ctx.arc(sx, sy, r, 0, 7); ctx.fill();
   }
+  if (T.style === 'space') { // 太空：星星和一顆有環的行星
+    for (let i = 0; i < 90; i++) { sx = skyX(i * .0698 + (i * 37 % 10) * .01); if (sx === null) continue; ctx.globalAlpha = .5 + Math.sin(gTime * 2 + i * 1.3) * .4; ctx.fillStyle = i % 7 ? '#fff' : '#ffe9a0'; ctx.beginPath(); ctx.arc(sx, v.y + skyH * ((i * 53 % 100) / 115), v.h * (.002 + (i % 3) * .0012), 0, 7); ctx.fill(); }
+    ctx.globalAlpha = 1; sx = skyX(1.4);
+    if (sx !== null) { const py = v.y + skyH * .34, r = v.h * .05; ctx.fillStyle = '#ff9a6b'; ctx.beginPath(); ctx.arc(sx, py, r, 0, 7); ctx.fill(); ctx.fillStyle = 'rgba(255,220,180,.5)'; ctx.beginPath(); ctx.arc(sx - r * .25, py - r * .25, r * .55, 0, 7); ctx.fill(); ctx.strokeStyle = '#ffe2b0'; ctx.lineWidth = r * .16; ctx.beginPath(); ctx.ellipse(sx, py, r * 1.8, r * .45, -.3, 0, 7); ctx.stroke(); }
+  }
   ctx.globalAlpha = .93;
-  for (const c of CLOUDS) { sx = skyX(c.a + gTime * .004); if (sx === null) continue; const w = v.h * c.s; ctx.drawImage(cloudImg, sx - w / 2, v.y + skyH * c.h - w * .25, w, w * .5); }
+  for (const c of CLOUDS) { if (T.style === 'space') break; sx = skyX(c.a + gTime * .004); if (sx === null) continue; const w = v.h * c.s; ctx.drawImage(cloudImg, sx - w / 2, v.y + skyH * c.h - w * .25, w, w * .5); }
   ctx.globalAlpha = 1;
   for (let L = 0; L < 2; L++) {
     ctx.fillStyle = L ? T.hill : T.hill2; ctx.beginPath(); ctx.moveTo(v.x, hzY + 1);
@@ -955,8 +981,9 @@ function renderView(v, me, vi) {
       if (k !== me && o.fz < 30) continue; // 貼太近的車不畫，免得擋住整個畫面
       ctx.fillStyle = 'rgba(0,0,0,.28)'; ctx.beginPath(); ctx.ellipse(o.X, o.Y, px * .5, px * .14, 0, 0, 7); ctx.fill();
       if (k.invT > 0 && k.spinT <= 0 && Math.floor(gTime * 14) % 2) continue;
-      const hop = k.hop > 0 ? Math.sin(k.hop / .2 * Math.PI) * px * .18 : 0;
+      const air = k.airT > 0 ? 1 - k.airT / .75 : 0, hop = (k.hop > 0 ? Math.sin(k.hop / .2 * Math.PI) * px * .18 : 0) + Math.sin(air * Math.PI) * px * .75;
       ctx.save(); ctx.translate(o.X, o.Y - hop); if (k.tinyT > 0) ctx.scale(.55, .55); if (k.ghostT > 0) ctx.globalAlpha = .45;
+      if (k.trick && k.airT > 0) { ctx.translate(0, -px * .4); ctx.rotate(air * Math.PI * 2); ctx.translate(0, px * .4); }
       if (k.spinT > 0) ctx.scale(Math.cos(k.spinT * 13), 1);
       else if (k === me) ctx.rotate(k.steer * .1 + k.driftDir * .22);
       if (k.rainbowT > 0) { ctx.shadowColor = 'hsl(' + ((gTime * 500) % 360) + ',100%,60%)'; ctx.shadowBlur = px * .5; }
@@ -979,6 +1006,7 @@ function renderView(v, me, vi) {
     }
   }
   weather(v, u);
+  if (me.finished) confetti(v.x, v.y, v.w, v.h, gTime, u);
   // HUD
   const k = me, pad = u * 3;
   if ((k.boostT > 0 || k.rainbowT > 0 || k.draftT > .3) && k.spinT <= 0) { // 速度線
@@ -1028,7 +1056,7 @@ function renderView(v, me, vi) {
     confetti(v.x, v.y, v.w, v.h, t0, u); txt('完成！', cx, cy - u * 6, u * 11, '#ffd94a'); txt('第 ' + k.place + ' 名', cx, cy + u * 8, u * 14, pc); }
   else if (v.wrongT > 1) txt('↩ 方向反了！', cx, cy, u * 8, '#ff6b6b');
   else if (k.offT > .3) txt('回到賽道…', cx, cy, u * 7);
-  else if (v.msgT > 0) txt(v.msg, cx, cy, u * 10, '#ffd94a');
+  else if (v.msgT > 0) txt(v.msg, cx, cy, Math.min(u * 10, v.w * .88 / v.msg.length), '#ffd94a');
   if (raceT < 0) {
     const auto = players[vi].auto;
     txt((humans[1] ? '玩家' + (vi + 1) + '：' : '') + (auto ? '自動油門，左右轉就好' : '按住下方鍵(A) 加速'), cx, v.y + v.h * .72, u * 3.8, '#fff');
@@ -1141,6 +1169,7 @@ function drawResults() {
   const u = CH / 100;
   ctx.fillStyle = 'rgba(8,14,40,.78)'; ctx.fillRect(0, 0, CW, CH);
   txt(cup.on ? '🏆 第 ' + (cup.race + 1) + ' 場：' + T.name + ' 🏆' : '🏆 比賽結果 🏆', CW / 2, u * 11, cup.on ? u * 6.5 : u * 8, '#ffd94a');
+  if (bestT[T.name]) txt(newRec ? '⭐ 新紀錄！' + newRec.char.n + ' ' + fmtT(bestT[T.name]) + ' ⭐' : T.name + ' 最佳紀錄 ' + fmtT(bestT[T.name]), CW / 2, u * 17.6, u * 3.2, newRec ? 'hsl(' + ((gTime * 200) % 360) + ',100%,75%)' : '#cfe', 'center', !!newRec);
   const order = karts.slice().sort((a, b) => a.place - b.place), w = Math.min(CW * .7, u * 110), x = CW / 2 - w / 2;
   order.forEach((k, i) => {
     const y = u * 22 + i * u * 10.5;
@@ -1153,6 +1182,7 @@ function drawResults() {
   });
   txt(!cup.on ? '按 A 鍵（或空白鍵 / Enter）再玩一次' : cup.race < 2 ? '按 A 鍵：下一場 → ' + TRACKS[cup.base + cup.race + 1].name : '按 A 鍵：頒獎典禮！', CW / 2, u * 90, u * 4.2, '#6dff7a');
 }
+let bestT = {}, newRec = null; try { bestT = JSON.parse(localStorage.getItem('ak_best') || '{}'); } catch (e) {}
 let trophies = {}; try { trophies = JSON.parse(localStorage.getItem('ak_trophies') || '{}'); } catch (e) {}
 function saveTrophy() { // 記住每個盃賽玩家拿過最好的名次
   const rank = Object.keys(cup.pts).map(Number).sort((a, b) => cup.pts[b] - cup.pts[a]), r = rank.findIndex(c => cup.hum[c] >= 0) + 1;
