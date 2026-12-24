@@ -156,6 +156,7 @@ TRACKS.forEach(computeWaypoints);
 let T = null; // 目前賽道
 function buildTrack(idx) {
   const tr = TRACKS[idx];
+  for (const t of TRACKS) if (t !== tr && t.tex) t.tex = t.tex2 = t.tex4 = t.mask = null; // 只留目前這條賽道的貼圖，省記憶體
   if (!tr.tex) {
     const c = document.createElement('canvas'); c.width = c.height = WORLD;
     const g = c.getContext('2d', { willReadFrequently: true });
@@ -767,7 +768,17 @@ const NOIN = { steer: 0, accel: false, brake: false, drift: false, p: {} };
 function aiInput(k) {
   const N = T.N, ti = (k.wi + 9) % N;
   const txp = T.wx[ti] - T.ty[ti] * k.aiOff, typ = T.wy[ti] + T.tx[ti] * k.aiOff;
-  const d = angDiff(Math.atan2(typ - k.y, txp - k.x), k.a);
+  let d = angDiff(Math.atan2(typ - k.y, txp - k.x), k.a);
+  const sh = T.short;
+  if (sh && k.human < 0 && !battle) { // 電腦對手有時會走捷徑（越難越常走）
+    if (k.aiShLap !== k.lap) { k.aiShLap = k.lap; k.aiSh = Math.random() < [0, .15, .4, .55][diffIdx]; k.onSh = false; }
+    if (k.aiSh && !k.onSh && k.wi >= sh.i - 4 && k.wi <= sh.i + 1) k.onSh = true;
+    if (k.onSh) {
+      const L = Math.hypot(sh.bx - sh.ax, sh.by - sh.ay), ux = (sh.bx - sh.ax) / L, uy = (sh.by - sh.ay) / L, t = clamp((k.x - sh.ax) * ux + (k.y - sh.ay) * uy + 70, 0, L);
+      d = angDiff(Math.atan2(sh.ay + uy * t - k.y, sh.ax + ux * t - k.x), k.a);
+      if (Math.hypot(k.x - sh.bx, k.y - sh.by) < 45 || (k.wi >= sh.j - 1 && k.wi < sh.j + 30)) { k.onSh = false; k.aiSh = false; }
+    }
+  }
   if (Math.random() < .004) k.aiOff = rnd(-38, 38);
   let useItem = false;
   if (k.item) { k.aiItemT -= 1 / 60; if (k.aiItemT <= 0) useItem = true; }
@@ -1524,7 +1535,7 @@ function frame(t) {
       txt('B 鍵 / Backspace：回主選單', CW / 2, u * 62, u * 4.5);
     }
   }
-  musicSet(state !== 'race' ? 'menu' : raceT < 0 || paused ? null : T.song, state === 'race' && humans.some(h => h.lap >= LAPS && !h.finished) ? 1.16 : 1);
+  musicSet(state !== 'race' ? 'menu' : raceT < 0 || paused ? null : T.song, state === 'race' && (starMode ? raceT > 75 && raceT < 90 : humans.some(h => h.lap >= LAPS && !h.finished)) ? 1.16 : 1);
   musicTick();
   if (muted) txt('🔇', CW - CH * .04, CH * .96, CH * .03, '#fff', 'center', false);
 }
