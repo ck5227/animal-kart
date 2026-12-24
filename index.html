@@ -802,6 +802,7 @@ function updateKart(k, inp, dt) {
   k.a += turn * sf * dt;
   k.x = clamp(k.x + Math.cos(k.a) * k.speed * dt, 20, WORLD - 20);
   k.y = clamp(k.y + Math.sin(k.a) * k.speed * dt, 20, WORLD - 20);
+  if (road && inp.accel && k.speed > 50 && k.boostT <= 0 && k.rainbowT <= 0 && Math.random() < .22) parts.push({ x: k.x - Math.cos(k.a) * 11 + rnd(-3, 3), y: k.y - Math.sin(k.a) * 11 + rnd(-3, 3), z: 2, vz: rnd(6, 14), life: .4, max: .4, size: rnd(1.8, 3.2), col: 'rgba(255,255,255,.4)' });
   // 粒子：草地揚塵、甩尾火花
   if (!road && Math.abs(k.speed) > 60 && Math.random() < .6)
     parts.push({ x: k.x - Math.cos(k.a) * 9 + rnd(-6, 6), y: k.y - Math.sin(k.a) * 9 + rnd(-6, 6), z: 1, vz: rnd(8, 20), life: .6, max: .6, size: rnd(6, 10), col: T.dust });
@@ -995,6 +996,20 @@ function renderView(v, me, vi) {
   ctx.globalAlpha = .93;
   for (const c of CLOUDS) { if (T.style === 'space') break; sx = skyX(c.a + gTime * .004); if (sx === null) continue; const w = v.h * c.s; ctx.drawImage(cloudImg, sx - w / 2, v.y + skyH * c.h - w * .25, w, w * .5); }
   ctx.globalAlpha = 1;
+  { const st = T.style, sy = f => v.y + skyH * f;
+    if (st === 'candy' || st === 'cloud' || st === 'grass' || st === 'toy') { // 彩虹
+      const rx = skyX(.6); if (rx !== null) { const R0 = v.h * .36, lw = v.h * .013; ctx.lineWidth = lw * 1.05; ctx.globalAlpha = .5;
+        ['#ff5f5f', '#ffb52e', '#ffe94a', '#5fcf6a', '#4aa3ff', '#a77bff'].forEach((c, i) => { ctx.strokeStyle = c; ctx.beginPath(); ctx.arc(rx, hzY + v.h * .03, R0 - i * lw, Math.PI, 0); ctx.stroke(); }); ctx.globalAlpha = 1; } }
+    if (st === 'snow' || st === 'xmas') for (let b = 0; b < 3; b++) { // 極光
+      ctx.fillStyle = ['rgba(90,255,170,.10)', 'rgba(90,220,255,.09)', 'rgba(190,120,255,.08)'][b];
+      for (let px = 0; px < v.w; px += 12) { const th = cam.a + Math.atan((px - v.w / 2) / fS), y0 = sy(.08 + b * .1 + Math.sin(th * 3 + gTime * .35 + b * 2) * .07), hh = skyH * (.2 + Math.sin(th * 7 + gTime * .5 + b) * .08); ctx.fillRect(v.x + px, y0, 12, hh); ctx.fillRect(v.x + px, y0 + hh * .15, 12, hh * .5); } }
+    if (st === 'night' || st === 'space' || st === 'xmas') { const t = gTime % 3.5, n = Math.floor(gTime / 3.5); // 流星
+      if (t < .7) { const x0 = skyX(cam.a + ((n * 2.39) % 1.6) - .8); if (x0 !== null) { const X = x0 + t * v.h * .5, Y = sy(.08 + (n * .37 % .3)) + t * v.h * .22, lg = ctx.createLinearGradient(X, Y, X - v.h * .14, Y - v.h * .06); lg.addColorStop(0, 'rgba(255,255,230,' + (1 - t / .7) + ')'); lg.addColorStop(1, 'rgba(255,255,230,0)'); ctx.strokeStyle = lg; ctx.lineWidth = v.h * .006; ctx.beginPath(); ctx.moveTo(X, Y); ctx.lineTo(X - v.h * .14, Y - v.h * .06); ctx.stroke(); } } }
+    if (st === 'grass' || st === 'sand' || st === 'jungle' || st === 'autumn') { ctx.strokeStyle = 'rgba(40,50,70,.55)'; ctx.lineWidth = v.h * .004; ctx.lineCap = 'round'; // 小鳥
+      for (let i = 0; i < 6; i++) { const bx = skyX(i * 1.05 + gTime * .035 + Math.sin(i) * .2); if (bx === null) continue; const by = sy(.2 + (i % 3) * .11) + Math.sin(gTime * .7 + i) * v.h * .01, w = v.h * (.012 + (i % 2) * .005), f = Math.sin(gTime * 9 + i * 2) * w * .5;
+        ctx.beginPath(); ctx.moveTo(bx - w, by - f); ctx.quadraticCurveTo(bx - w * .5, by - w * .5 - f * .3, bx, by); ctx.quadraticCurveTo(bx + w * .5, by - w * .5 - f * .3, bx + w, by - f); ctx.stroke(); } }
+    if (st === 'sea') for (let i = 0; i < 6; i++) { const rx = skyX(i * 1.05 + .3); if (rx === null) continue; ctx.fillStyle = 'rgba(255,255,255,' + (.07 + Math.sin(gTime * .8 + i * 1.7) * .04) + ')'; ctx.beginPath(); ctx.moveTo(rx - v.h * .02, v.y); ctx.lineTo(rx + v.h * .03, v.y); ctx.lineTo(rx + v.h * .16, hzY); ctx.lineTo(rx + v.h * .04, hzY); ctx.fill(); } // 海底光束
+  }
   ctx.globalAlpha = .42; ctx.fillStyle = shade(T.hill2, 20); ctx.beginPath(); ctx.moveTo(v.x, hzY + 1); // 最遠一層：霧霧的山
   for (let px = 0; px <= v.w + 8; px += 8) { const th = cam.a + Math.atan((px - v.w / 2) / fS); ctx.lineTo(v.x + px, hzY - (Math.abs(Math.sin(th * 1.3 + 1)) * .9 + Math.abs(Math.sin(th * 2.9 + .4)) * .5 + .3) * .075 * v.h); }
   ctx.lineTo(v.x + v.w, hzY + 1); ctx.fill(); ctx.globalAlpha = 1;
@@ -1063,9 +1078,11 @@ function renderView(v, me, vi) {
       const hh = o.hr ? px * o.hr : px;
       if (!o.hr) { ctx.fillStyle = 'rgba(0,0,0,.2)'; ctx.beginPath(); ctx.ellipse(o.X, o.Y, px * .36, px * .08, 0, 0, 7); ctx.fill(); }
       if (o.glow) { ctx.globalAlpha = .32 + Math.sin(gTime * 6 + o.fz) * .14; ctx.fillStyle = o.glow === 2 ? '#ffd21e' : 'hsl(' + ((gTime * 120 + o.fz) % 360) + ',100%,72%)'; if (o.glow === 2) ctx.globalAlpha = .6 + Math.sin(gTime * 8) * .2; ctx.beginPath(); ctx.arc(o.X, o.Y - hh * .5 - bob, px * .72, 0, 7); ctx.fill(); ctx.globalAlpha = 1; }
-      ctx.drawImage(o.img, o.X - px / 2, o.Y - hh - bob, px, hh);
+      if (o.fz > 600) ctx.globalAlpha = Math.max(.4, 1 - (o.fz - 600) / 1300);
+      ctx.drawImage(o.img, o.X - px / 2, o.Y - hh - bob, px, hh); ctx.globalAlpha = 1;
     }
   }
+  { const cx0 = v.x + v.w / 2, cy0 = v.y + v.h * .55, vg = ctx.createRadialGradient(cx0, cy0, v.h * .42, cx0, cy0, Math.max(v.w, v.h) * .82); vg.addColorStop(0, 'rgba(0,0,25,0)'); vg.addColorStop(1, 'rgba(0,0,25,.3)'); ctx.fillStyle = vg; ctx.fillRect(v.x, v.y, v.w, v.h); }
   weather(v, u);
   if (me.spinT > 0) { ctx.fillStyle = 'rgba(255,70,70,' + (me.spinT * .22) + ')'; ctx.fillRect(v.x, v.y, v.w, v.h); }
   // HUD
