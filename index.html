@@ -141,7 +141,7 @@ function buildTrack(idx) {
   if (!tr.tex) {
     const c = document.createElement('canvas'); c.width = c.height = WORLD;
     const g = c.getContext('2d', { willReadFrequently: true });
-    paintGround(g, tr);
+    paintGround(g, tr); paintMounds(g, tr);
     g.lineJoin = 'round';
     tracePath(g, tr);
     g.strokeStyle = 'rgba(0,0,0,.10)'; g.lineWidth = ROAD_W + 84; g.stroke();
@@ -154,6 +154,7 @@ function buildTrack(idx) {
     for (let i = 0; i < 70000; i++) { rg.fillStyle = Math.random() < .5 ? 'rgba(255,255,255,.035)' : 'rgba(0,0,0,.05)'; rg.beginPath(); rg.arc(Math.random() * WORLD, Math.random() * WORLD, rnd(1.5, 4), 0, 7); rg.fill(); }
     rg.globalCompositeOperation = 'destination-in'; rg.lineJoin = 'round'; tracePath(rg, tr); rg.strokeStyle = '#000'; rg.lineWidth = ROAD_W - 14; rg.stroke();
     g.drawImage(rc, 0, 0);
+    tracePath(g, tr); g.strokeStyle = 'rgba(255,255,255,.07)'; g.lineWidth = ROAD_W * .45; g.stroke();
     tracePath(g, tr);
     g.setLineDash([34, 44]); g.strokeStyle = 'rgba(255,255,255,.8)'; g.lineWidth = 6; g.stroke(); g.setLineDash([]);
     // 起跑線
@@ -209,8 +210,14 @@ function shade(hex, amt) {
 function paintGround(g, tr) {
   const R = () => Math.random() * WORLD;
   g.fillStyle = tr.grass[0]; g.fillRect(0, 0, WORLD, WORLD);
-  g.fillStyle = tr.grass[1];
-  for (let y = 0; y < WORLD; y += 64) for (let x = 0; x < WORLD; x += 64) if (((x + y) / 64) & 1) g.fillRect(x, y, 64, 64);
+  for (let i = 0; i < 520; i++) { // 柔和的明暗起伏
+    const x = R(), y = R(), r = rnd(70, 190), q = g.createRadialGradient(x, y, 0, x, y, r), lt = i & 1;
+    q.addColorStop(0, lt ? 'rgba(255,255,255,.13)' : 'rgba(0,0,0,.10)'); q.addColorStop(1, lt ? 'rgba(255,255,255,0)' : 'rgba(0,0,0,0)');
+    g.fillStyle = q; g.fillRect(x - r, y - r, r * 2, r * 2);
+  }
+  g.fillStyle = tr.grass[1]; g.globalAlpha = .35;
+  for (let i = 0; i < 260; i++) { g.beginPath(); g.ellipse(R(), R(), rnd(40, 110), rnd(20, 55), rnd(0, 3), 0, 7); g.fill(); }
+  g.globalAlpha = 1;
   if (tr.style === 'grass') {
     g.lineWidth = 2;
     for (let i = 0; i < 20000; i++) { const x = R(), y = R(); g.strokeStyle = i & 1 ? 'rgba(20,95,30,.34)' : 'rgba(200,255,150,.30)'; g.beginPath(); g.moveTo(x, y); g.lineTo(x + rnd(-3, 3), y - rnd(4, 9)); g.stroke(); }
@@ -247,6 +254,19 @@ function paintGround(g, tr) {
   } else {
     for (let i = 0; i < 600; i++) { g.fillStyle = 'rgba(140,175,230,.15)'; g.beginPath(); g.ellipse(R(), R(), rnd(30, 90), rnd(14, 40), rnd(0, 3), 0, 7); g.fill(); }
     for (let i = 0; i < 9000; i++) { g.fillStyle = i & 1 ? '#ffffff' : 'rgba(120,160,225,.35)'; g.fillRect(R(), R(), rnd(2, 4), rnd(2, 4)); }
+  }
+}
+// 有高光和影子的小土丘、石頭、糖球…讓地面看起來立體
+const MOUNDS = { grass: ['#3fae4f', '#58c064'], sand: ['#f0d59a', '#e2bd7c'], snow: ['#ffffff', '#e8f2ff'], candy: ['#ff8fc0', '#8fd8ff', '#ffe27a', '#b4f0a0'], lava: ['#5a3a30', '#3d2620'], night: ['#4a3f8f', '#6a5fc0'],
+  sea: ['#7fd0c8', '#f2e2b0', '#ff9a8a'], toy: ['#ff5f5f', '#4aa3ff', '#5fcf6a', '#ffd94a'], autumn: ['#d9772b', '#c0392b', '#e9b23a'], space: ['#9aa0b8', '#7c829c'], jungle: ['#2f9a48', '#1f7a38'], cloud: ['#ffffff', '#eaf4ff'] };
+function paintMounds(g, tr) {
+  const cols = MOUNDS[tr.style] || [tr.grass[1]];
+  for (let i = 0; i < 620; i++) {
+    const x = Math.random() * WORLD, y = Math.random() * WORLD, r = rnd(6, 17), c = cols[i % cols.length];
+    g.fillStyle = 'rgba(0,0,0,.11)'; g.beginPath(); g.ellipse(x + r * .22, y + r * .28, r * .95, r * .75, 0, 0, 7); g.fill();
+    const q = g.createRadialGradient(x - r * .35, y - r * .4, r * .1, x, y, r);
+    q.addColorStop(0, shade(c, 50)); q.addColorStop(.6, c); q.addColorStop(1, shade(c, -22));
+    g.fillStyle = q; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
   }
 }
 function maskAt(tr, x, y) { return (x < 0 || y < 0 || x >= WORLD || y >= WORLD) ? 0 : tr.mask[((y >> 2) << 9) + (x >> 2)]; }
@@ -296,14 +316,16 @@ function makeKartSprite(ch) {
   g.fillStyle = 'rgba(255,255,255,.55)'; rr(g, 34, 81, 132, 4, 2); g.fill();
   return outline(c0, 5, '#18204a');
 }
-const cloudImg = (() => {
-  const c = document.createElement('canvas'); c.width = 256; c.height = 128; const g = c.getContext('2d');
-  g.fillStyle = '#fff';
-  for (const [x, y, r] of [[70, 78, 36], [116, 58, 46], [166, 72, 40], [204, 88, 26], [40, 92, 22]]) { g.beginPath(); g.arc(x, y, r, 0, 7); g.fill(); }
-  rr(g, 20, 84, 212, 32, 16); g.fill();
+const cloudImg = (() => { // 一顆一顆有明暗的蓬鬆雲
+  const c = document.createElement('canvas'); c.width = 512; c.height = 256; const g = c.getContext('2d');
+  for (const [x, y, r] of [[84, 188, 44], [420, 182, 50], [150, 160, 72], [340, 150, 82], [236, 120, 94], [200, 186, 60], [296, 190, 58]]) {
+    const q = g.createRadialGradient(x - r * .35, y - r * .42, r * .08, x, y, r);
+    q.addColorStop(0, '#ffffff'); q.addColorStop(.62, '#f4f8ff'); q.addColorStop(1, '#c3d5f3');
+    g.fillStyle = q; g.beginPath(); g.arc(x, y, r, 0, 7); g.fill();
+  }
   g.globalCompositeOperation = 'source-atop';
-  const q = g.createLinearGradient(0, 50, 0, 118); q.addColorStop(0, 'rgba(170,200,240,0)'); q.addColorStop(1, 'rgba(150,185,235,.6)');
-  g.fillStyle = q; g.fillRect(0, 0, 256, 128);
+  const q = g.createLinearGradient(0, 150, 0, 250); q.addColorStop(0, 'rgba(140,170,225,0)'); q.addColorStop(1, 'rgba(125,160,222,.6)');
+  g.fillStyle = q; g.fillRect(0, 0, 512, 256);
   return c;
 })();
 const CLOUDS = Array.from({ length: 11 }, (_, i) => ({ a: i * .571 + (i * 37 % 10) * .02, h: .12 + (i * 53 % 10) * .05, s: .26 + (i * 29 % 10) * .02 }));
@@ -941,7 +963,7 @@ function renderView(v, me, vi) {
   ctx.save(); ctx.beginPath(); ctx.rect(v.x, v.y, v.w, v.h); ctx.clip();
   const hzY = v.y + (v.hz + 1) * S;
   // 天空
-  let g = ctx.createLinearGradient(0, v.y, 0, hzY); g.addColorStop(0, T.sky[0]); g.addColorStop(1, T.sky[1]);
+  let g = ctx.createLinearGradient(0, v.y, 0, hzY); g.addColorStop(0, shade(T.sky[0], -22)); g.addColorStop(.45, T.sky[0]); g.addColorStop(1, T.sky[1]);
   ctx.fillStyle = g; ctx.fillRect(v.x, v.y, v.w, hzY - v.y + 1);
   const fS = v.f * S, vcx = v.x + v.w / 2, skyH = hzY - v.y;
   const skyX = th => { const d = angDiff(th, cam.a); return Math.abs(d) < 1.25 ? vcx + Math.tan(d) * fS : null; };
@@ -960,8 +982,12 @@ function renderView(v, me, vi) {
   ctx.globalAlpha = .93;
   for (const c of CLOUDS) { if (T.style === 'space') break; sx = skyX(c.a + gTime * .004); if (sx === null) continue; const w = v.h * c.s; ctx.drawImage(cloudImg, sx - w / 2, v.y + skyH * c.h - w * .25, w, w * .5); }
   ctx.globalAlpha = 1;
+  ctx.globalAlpha = .42; ctx.fillStyle = shade(T.hill2, 20); ctx.beginPath(); ctx.moveTo(v.x, hzY + 1); // 最遠一層：霧霧的山
+  for (let px = 0; px <= v.w + 8; px += 8) { const th = cam.a + Math.atan((px - v.w / 2) / fS); ctx.lineTo(v.x + px, hzY - (Math.abs(Math.sin(th * 1.3 + 1)) * .9 + Math.abs(Math.sin(th * 2.9 + .4)) * .5 + .3) * .075 * v.h); }
+  ctx.lineTo(v.x + v.w, hzY + 1); ctx.fill(); ctx.globalAlpha = 1;
   for (let L = 0; L < 2; L++) {
-    ctx.fillStyle = L ? T.hill : T.hill2; ctx.beginPath(); ctx.moveTo(v.x, hzY + 1);
+    const hc = L ? T.hill : T.hill2, hg = ctx.createLinearGradient(0, hzY - v.h * (L ? .07 : .15), 0, hzY); hg.addColorStop(0, shade(hc, 30)); hg.addColorStop(1, shade(hc, -14));
+    ctx.fillStyle = hg; ctx.beginPath(); ctx.moveTo(v.x, hzY + 1);
     for (let px = 0; px <= v.w + 8; px += 8) {
       const th = cam.a + Math.atan((px - v.w / 2) / fS);
       const hh = L ? (Math.sin(th * 3) * .5 + Math.sin(th * 7 + 1) * .3 + Math.sin(th * 13 + 2) * .2 + 1.15) * .03
