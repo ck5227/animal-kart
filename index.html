@@ -555,6 +555,8 @@ let trackIdx = 0, diffIdx = 0, nPlayers = 1;
 let karts = [], humans = [], views = [], boxes = [], hazards = [], balls = [];
 let raceT = 0, endT = 0, finishOrder = [], lastCount = 9, gTime = 0, parts = [], stars = [], podT = 0, boltT = 0;
 const CUP_PTS = [10, 8, 6, 4, 2, 1];
+let battle = false, outOrder = []; // 愛心對戰：每人 3 顆愛心，被道具打中少一顆，留到最後的贏
+function heart(x, y, r, on) { ctx.beginPath(); ctx.moveTo(x, y + r); ctx.bezierCurveTo(x - r * 2.2, y - r * .4, x - r * .9, y - r * 1.7, x, y - r * .55); ctx.bezierCurveTo(x + r * .9, y - r * 1.7, x + r * 2.2, y - r * .4, x, y + r); ctx.fillStyle = on ? '#ff4d6d' : 'rgba(255,255,255,.22)'; ctx.fill(); ctx.lineWidth = r * .25; ctx.strokeStyle = on ? '#fff' : 'rgba(255,255,255,.3)'; ctx.stroke(); }
 const cup = { on: false, base: 0, race: 0, pts: {}, hum: {} }; // 盃賽：三個賽道連續比，累計積分
 
 function makeViews() {
@@ -581,7 +583,7 @@ function newKart(char, human, slot) {
   return { x: T.wx[idx] - T.ty[idx] * lat, y: T.wy[idx] + T.tx[idx] * lat, a: Math.atan2(T.ty[idx], T.tx[idx]), speed: 0, steer: 0,
     char: CHARS[char], human, wi: idx, lap: 0, prog: 0, dist: 0, finished: false, time: 0, place: slot + 1,
     item: null, rollT: 0, boostT: 0, spinT: 0, invT: 0, rainbowT: 0, driftDir: 0, driftT: 0, hop: 0, offT: 0,
-    aiOff: rnd(-35, 35), aiItemT: 0, aiVar: rnd(-.03, .03), maxMul: 1, stars: 0, padT: 0, rev: null, sb: false, shieldT: 0, tinyT: 0, r3: 0, draftT: 0, hornT: 0, ghostT: 0, waveT: 0, airT: 0, trick: false };
+    aiOff: rnd(-35, 35), aiItemT: 0, aiVar: rnd(-.03, .03), maxMul: 1, stars: 0, padT: 0, rev: null, sb: false, shieldT: 0, tinyT: 0, r3: 0, draftT: 0, hornT: 0, ghostT: 0, waveT: 0, airT: 0, trick: false, hearts: 3, out: false };
 }
 function startRace() {
   nPlayers = players.length;
@@ -589,7 +591,7 @@ function startRace() {
   buildTrack(trackIdx);
   karts = []; humans = []; hazards = []; balls = []; finishOrder = []; parts = [];
   const used = new Set(players.slice(0, nPlayers).map(p => p.char));
-  const cpuChars = CHARS.map((_, i) => i).filter(i => !used.has(i));
+  const cpuChars = ORDER.filter(i => !used.has(i));
   const humanSlots = [[4], [3, 4], [2, 3, 4], [2, 3, 4, 5]][nPlayers - 1];
   let ci = 0;
   for (let s = 0; s < 6; s++) {
@@ -602,7 +604,7 @@ function startRace() {
     const i = Math.floor(T.N * f);
     for (const lat of [-40, 0, 40]) boxes.push({ x: T.wx[i] - T.ty[i] * lat, y: T.wy[i] + T.tx[i] * lat, t: 0 });
   }
-  newRec = null;
+  newRec = null; outOrder = [];
   stars = []; // 路上的星星：撿越多跑越快
   [.1, .24, .36, .5, .61, .72, .83].forEach((f, n) => {
     const lat = [-35, 30, 0, -30, 35, 0, -35, 30][n];
@@ -616,11 +618,12 @@ function startRace() {
 function toMenu() { state = 'menu'; paused = false; players.forEach(p => p.ready = false); engineStop(); }
 
 /* ---------------- 選單 ---------------- */
+const ORDER = CHARS.map((_, i) => i).sort((a, b) => (a < 8) - (b < 8) || a - b); // 公主排前面，動物排後面
 function stepChar(p, d) {
-  do { p.char = (p.char + d + CHARS.length) % CHARS.length; } while (players.some(o => o !== p && o.char === p.char));
+  do { p.char = ORDER[(ORDER.indexOf(p.char) + d + ORDER.length) % ORDER.length]; } while (players.some(o => o !== p && o.char === p.char));
   sfx.ui();
 }
-function freeChar() { for (let i = 0; i < CHARS.length; i++) if (!players.some(p => p.char === i)) return i; return 0; }
+function freeChar() { for (const i of ORDER) if (!players.some(p => p.char === i)) return i; return 0; }
 const isSingle = () => players.length === 1 && players[0].dev === 'all';
 function updateMenu(dv) {
   const all = dv.all;
@@ -628,7 +631,7 @@ function updateMenu(dv) {
     if (all.p.left || all.p.right || all.p.up || all.p.down) { modeSel = 1 - modeSel; sfx.ui(); }
     if (all.p.confirm || all.p.start) {
       sfx.pick(); menuStage = 'lobby'; players = [];
-      if (modeSel === 0) players.push({ dev: 'all', ready: false, char: 0, auto: false });
+      if (modeSel === 0) players.push({ dev: 'all', ready: false, char: ORDER[0], auto: false });
       else for (const id of DEV_IDS) if (dv[id].p.confirm || dv[id].p.start) players.push({ dev: id, ready: false, char: freeChar(), auto: false });
     }
     return;
@@ -644,7 +647,7 @@ function updateMenu(dv) {
     if (s.p.lb) { trackIdx = (trackIdx + TRACKS.length - 1) % TRACKS.length; sfx.ui(); }
     if (s.p.rb) { trackIdx = (trackIdx + 1) % TRACKS.length; sfx.ui(); }
     if (s.p.y) { diffIdx = (diffIdx + 1) % DIFFS.length; sfx.ui(); }
-    if (s.p.x) { if (!cup.on) { cup.on = true; cup.base = 0; } else if (cup.base + 3 < TRACKS.length) cup.base += 3; else cup.on = false; sfx.ui(); } // 單場 → 動物盃 → 星光盃 → 夢幻盃
+    if (s.p.x) { if (battle) battle = false; else if (!cup.on) { cup.on = true; cup.base = 0; } else if (cup.base + 3 < TRACKS.length) cup.base += 3; else { cup.on = false; battle = true; } sfx.ui(); } // 單場 → 動物盃 → 星光盃 → 夢幻盃
     if (!p.ready) {
       if (s.p.left) stepChar(p, -1);
       if (s.p.right) stepChar(p, 1);
@@ -669,10 +672,12 @@ function aiInput(k) {
 }
 function spin(k) {
   if (k.invT > 0 || k.rainbowT > 0 || k.finished && k.human < 0) return false;
-  if (k.ghostT > 0) return false; // 幽靈狀態打不到
+  if (k.out || k.ghostT > 0) return false; // 出局或幽靈狀態打不到
   if (k.shieldT > 0) { k.shieldT = 0; k.invT = 1; if (k.human >= 0) sfx.pop(); return true; } // 泡泡護盾擋一次
   k.spinT = 1; k.invT = 2.4; k.driftDir = 0; k.driftT = 0; k.boostT = 0; k.stars = Math.max(0, k.stars - 3);
   if (k.human >= 0) sfx.hit();
+  if (battle && raceT > 0) { k.hearts--; if (k.hearts <= 0) { k.out = true; k.finished = true; k.time = raceT; k.item = null; outOrder.push(k);
+    for (let q = 0; q < 24; q++) parts.push({ x: k.x + rnd(-8, 8), y: k.y + rnd(-8, 8), z: rnd(2, 10), vz: rnd(20, 60), life: .9, max: .9, size: rnd(4, 8), col: ['#ff4d6d', '#fff', '#ffd94a'][q % 3] }); } }
   return true;
 }
 function useItem(k) {
@@ -770,13 +775,13 @@ function updateKart(k, inp, dt) {
   const N = T.N; let best = 1e18, bd = 0;
   for (let d = -6; d <= 24; d++) { const i = (k.wi + d + N) % N, dx = k.x - T.wx[i], dy = k.y - T.wy[i], q = dx * dx + dy * dy; if (q < best) { best = q; bd = d; } }
   const nw = (k.wi + bd + N) % N;
-  if (bd > 0 && nw < k.wi) { k.lap++; if (k.human >= 0 && k.lap > 1 && k.lap <= LAPS) { sfx.lap(); const v = views[k.human]; v.msg = k.lap === LAPS ? '最後一圈！' : '第 ' + k.lap + ' 圈'; v.msgT = 2; } }
+  if (bd > 0 && nw < k.wi) { k.lap++; if (!battle && k.human >= 0 && k.lap > 1 && k.lap <= LAPS) { sfx.lap(); const v = views[k.human]; v.msg = k.lap === LAPS ? '最後一圈！' : '第 ' + k.lap + ' 圈'; v.msgT = 2; } }
   if (bd < 0 && nw > k.wi) k.lap--;
   k.wi = nw; k.dist = Math.sqrt(best); k.prog = k.lap * N + k.wi;
   // 跑太遠 → 自動拉回賽道
   if (k.dist > ROAD_W * 1.7) k.offT += dt; else k.offT = 0;
   if (k.offT > 1.2) { k.x = T.wx[k.wi]; k.y = T.wy[k.wi]; k.a = Math.atan2(T.ty[k.wi], T.tx[k.wi]); k.speed = 0; k.offT = 0; k.invT = 1.5; k.driftDir = 0; k.snap = true; }
-  if (!k.finished && k.lap > LAPS) { k.finished = true; k.time = raceT; finishOrder.push(k); if (k.human >= 0) { sfx.win(); k.item = null; if (!bestT[T.name] || raceT < bestT[T.name]) { bestT[T.name] = raceT; newRec = k; try { localStorage.setItem('ak_best', JSON.stringify(bestT)); } catch (e) {} } } }
+  if (!battle && !k.finished && k.lap > LAPS) { k.finished = true; k.time = raceT; finishOrder.push(k); if (k.human >= 0) { sfx.win(); k.item = null; if (!bestT[T.name] || raceT < bestT[T.name]) { bestT[T.name] = raceT; newRec = k; try { localStorage.setItem('ak_best', JSON.stringify(bestT)); } catch (e) {} } } }
 }
 function updateRace(ins, dt) {
   if (raceT < -3.6 && ins.some(s => s && s.p && (s.p.item || s.p.drift))) raceT = -3.6; // 開場巡禮可以按道具鍵或甩尾鍵跳過
@@ -788,6 +793,7 @@ function updateRace(ins, dt) {
   const going = raceT >= 0;
   let bestH = -1e9; humans.forEach(h => { if (h.prog > bestH) bestH = h.prog; });
   for (const k of karts) {
+    if (k.out) continue;
     let inp;
     if (!going) { inp = NOIN; if (k.human >= 0) { const s = ins[k.human]; if (!s || !s.accel) k.rev = null; else if (k.rev === null) k.rev = raceT; } }
     else if (k.human >= 0 && !k.finished) {
@@ -812,7 +818,7 @@ function updateRace(ins, dt) {
   // 車與車
   for (let i = 0; i < karts.length; i++) for (let j = i + 1; j < karts.length; j++) {
     const a = karts[i], b = karts[j], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
-    if (d < 18 && d > .01) {
+    if (!a.out && !b.out && d < 18 && d > .01) {
       const push = (18 - d) / 2, nx = dx / d, ny = dy / d;
       a.x -= nx * push; a.y -= ny * push; b.x += nx * push; b.y += ny * push;
       if (a.rainbowT > 0 && b.rainbowT <= 0) spin(b); else if (b.rainbowT > 0 && a.rainbowT <= 0) spin(a);
@@ -821,12 +827,12 @@ function updateRace(ins, dt) {
   // 道具箱
   for (const bx of boxes) {
     if (bx.t > 0) { bx.t -= dt; continue; }
-    for (const k of karts) if (!k.item && k.rollT <= 0 && !k.finished && Math.hypot(k.x - bx.x, k.y - bx.y) < 24) { bx.t = 3; k.rollT = 1; if (k.human >= 0) sfx.pick(); break; }
+    for (const k of karts) if (!k.item && k.rollT <= 0 && !k.finished && Math.hypot(k.x - bx.x, k.y - bx.y) < 24) { bx.t = battle ? 1.5 : 3; k.rollT = 1; if (k.human >= 0) sfx.pick(); break; }
   }
   // 星星
   for (const s of stars) {
     if (s.t > 0) { s.t -= dt; continue; }
-    for (const k of karts) if (Math.hypot(k.x - s.x, k.y - s.y) < 20) { s.t = 8; k.stars = Math.min(10, k.stars + 1); if (k.human >= 0) sfx.star(); break; }
+    for (const k of karts) if (!k.out && Math.hypot(k.x - s.x, k.y - s.y) < 20) { s.t = 8; k.stars = Math.min(10, k.stars + 1); if (k.human >= 0) sfx.star(); break; }
   }
   // 果凍
   for (let i = hazards.length - 1; i >= 0; i--) {
@@ -842,18 +848,19 @@ function updateRace(ins, dt) {
     const N = T.N, i0 = Math.floor(b.s) % N, i1 = (i0 + 1) % N, u = b.s - Math.floor(b.s);
     b.x = T.wx[i0] + (T.wx[i1] - T.wx[i0]) * u - T.ty[i0] * b.lat; b.y = T.wy[i0] + (T.wy[i1] - T.wy[i0]) * u + T.tx[i0] * b.lat;
     let gone = b.t <= 0;
-    for (const k of karts) if (!gone && (b.bee ? k === b.target : k !== b.owner) && Math.hypot(k.x - b.x, k.y - b.y) < (b.bee ? 26 : 20)) { spin(k); gone = true; }
+    for (const k of karts) if (!gone && !k.out && (b.bee ? k === b.target : k !== b.owner) && Math.hypot(k.x - b.x, k.y - b.y) < (b.bee ? 26 : 20)) { spin(k); gone = true; }
     if (gone) balls.splice(i, 1);
   }
   for (let i = parts.length - 1; i >= 0; i--) { const p = parts[i]; p.life -= dt; p.z += p.vz * dt; if (p.life <= 0) parts.splice(i, 1); }
   if (parts.length > 400) parts.splice(0, parts.length - 400);
   // 名次
-  const order = karts.slice().sort((a, b) => (a.finished || b.finished) ? (a.finished && b.finished ? finishOrder.indexOf(a) - finishOrder.indexOf(b) : a.finished ? -1 : 1) : b.prog - a.prog);
+  const bSc = k => k.out ? outOrder.indexOf(k) - 100 : k.hearts * 1000 + k.prog / 1e4;
+  const order = battle ? karts.slice().sort((a, b) => bSc(b) - bSc(a)) : karts.slice().sort((a, b) => (a.finished || b.finished) ? (a.finished && b.finished ? finishOrder.indexOf(a) - finishOrder.indexOf(b) : a.finished ? -1 : 1) : b.prog - a.prog);
   order.forEach((k, i) => k.place = i + 1);
   for (const k of humans) { if (going && raceT > 4 && !k.finished && k.place < k.pp && views[k.human].msgT <= 0) { const v = views[k.human]; v.msg = '超車！第 ' + k.place + ' 名'; v.msgT = 1; sfx.star(); } k.pp = k.place; }
   // 鏡頭與引擎聲
   views.forEach((v, i) => {
-    const k = humans[i], c = v.cam;
+    const k0 = humans[i], k = k0.out ? (karts.find(o => !o.out && o.place === 1) || k0) : k0, c = v.cam; // 出局後改看第一名
     if (k.snap) { c.a = k.a; k.snap = false; }
     c.a += angDiff(k.a - k.driftDir * .22, c.a) * Math.min(1, dt * 7);
     c.x = k.x - Math.cos(c.a) * CAMD; c.y = k.y - Math.sin(c.a) * CAMD;
@@ -863,11 +870,12 @@ function updateRace(ins, dt) {
     }
     v.msgT = Math.max(0, v.msgT - dt);
     v.fz += ((k.boostT > 0 || k.rainbowT > 0 ? 1 : 0) - v.fz) * Math.min(1, dt * 5); v.f = v.f0 * (1 - .14 * v.fz); // 衝刺時視野拉寬
-    const wrong = Math.cos(k.a) * T.tx[k.wi] + Math.sin(k.a) * T.ty[k.wi] < -.3 && k.speed > 30 && !k.finished;
+    const wrong = Math.cos(k.a) * T.tx[k.wi] + Math.sin(k.a) * T.ty[k.wi] < -.3 && k.speed > 30 && !k.finished && !battle;
     v.wrongT = wrong ? v.wrongT + dt : 0;
     const e = engines[i];
     if (e && AC) { e.o.frequency.setTargetAtTime(55 + Math.abs(k.speed) * .55, AC.currentTime, .05); e.g.gain.setTargetAtTime(muted || k.finished ? 0 : .035, AC.currentTime, .1); }
   });
+  if (battle && going) { const alive = karts.filter(k => !k.out); if (alive.length <= 1 || raceT > 110 || humans.every(h => h.out)) for (const k of alive) if (!k.finished) { k.finished = true; k.time = raceT; k.item = null; if (k.human >= 0 && k.place === 1) sfx.win(); } }
   if (humans.every(h => h.finished)) { endT += dt; if (endT > 3) { state = 'results'; engineStop();
     if (cup.on) for (const k of karts) { const c = CHARS.indexOf(k.char); cup.pts[c] = (cup.pts[c] || 0) + CUP_PTS[k.place - 1]; cup.hum[c] = k.human; } } }
 }
@@ -977,7 +985,7 @@ function renderView(v, me, vi) {
   for (const h of hazards) add(h.x, h.y, h.tor ? 36 : 24, { img: h.tor ? emojiSprite('🌪️') : slimeSprite });
   for (const s of stars) if (s.t <= 0) add(s.x, s.y, 15, { img: emojiSprite('⭐'), bob: 1 });
   for (const b of balls) add(b.x, b.y, b.bee ? 24 : 18, { img: emojiSprite(b.bee ? '🐝' : '⚽'), bob: 2 });
-  for (const k of karts) add(k.x, k.y, KART, { kart: k });
+  for (const k of karts) if (!k.out) add(k.x, k.y, KART, { kart: k });
   add(T.wx[0], T.wy[0], ROAD_W + 60, { img: gateImg, hr: .5 });
   for (const p of parts) add(p.x, p.y, p.size, { part: p });
   list.sort((a, b) => b.fz - a.fz);
@@ -998,6 +1006,7 @@ function renderView(v, me, vi) {
       ctx.shadowBlur = 0;
       if (k.boostT > 0 || k.rainbowT > 0) for (const sx of [-.15, .15]) { const r = px * rnd(.06, .1); ctx.fillStyle = 'rgba(255,120,30,.9)'; ctx.beginPath(); ctx.arc(px * sx, -px * .09, r, 0, 7); ctx.fill(); ctx.fillStyle = '#fff2a0'; ctx.beginPath(); ctx.arc(px * sx, -px * .09, r * .5, 0, 7); ctx.fill(); }
       ctx.restore();
+      if (battle && k !== me) { const z = clamp(px * .11, u * .7, u * 2.2); for (let q = 0; q < k.hearts; q++) heart(o.X + (q - (k.hearts - 1) / 2) * z * 3.4, o.Y - px * 1.62, z, true); }
       if (k.spinT > 0) for (let q = 0; q < 3; q++) { const an = gTime * 9 + q * 2.09, z = clamp(px * .3, u * 2, u * 7); ctx.drawImage(emojiSprite('⭐'), o.X + Math.cos(an) * px * .5 - z / 2, o.Y - px * 1.15 + Math.sin(an) * px * .14 - z / 2, z, z); }
       if (k.waveT > 0) { const wr = px * (3.2 - k.waveT * 5.4); ctx.strokeStyle = 'rgba(255,220,80,' + Math.min(1, k.waveT * 2.5) + ')'; ctx.lineWidth = px * .08; ctx.beginPath(); ctx.ellipse(o.X, o.Y, wr, wr * .3, 0, 0, 7); ctx.stroke(); }
       if (k.hornT > 0) txt('叭叭！', o.X + px * .55, o.Y - px * (1.25 + (.7 - k.hornT) * .3), clamp(px * .22, u * 2.4, u * 5), '#ffd94a');
@@ -1015,7 +1024,6 @@ function renderView(v, me, vi) {
   }
   weather(v, u);
   if (me.spinT > 0) { ctx.fillStyle = 'rgba(255,70,70,' + (me.spinT * .22) + ')'; ctx.fillRect(v.x, v.y, v.w, v.h); }
-  if (me.finished) confetti(v.x, v.y, v.w, v.h, gTime, u);
   // HUD
   const k = me, pad = u * 3;
   if ((k.boostT > 0 || k.rainbowT > 0 || k.draftT > .3) && k.spinT <= 0) { // 速度線
@@ -1025,7 +1033,8 @@ function renderView(v, me, vi) {
   }
   ctx.fillStyle = 'rgba(12,22,56,.66)'; rr(ctx, v.x + pad, v.y + pad, u * 27, u * 9, u * 4.5); ctx.fill();
   icon('🏁', v.x + pad + u * 5.5, v.y + pad + u * 4.6, u * 5.6);
-  txt(clamp(k.lap, 1, LAPS) + ' / ' + LAPS, v.x + pad + u * 17, v.y + pad + u * 4.7, u * 5.2, '#fff', 'center', false);
+  if (battle) for (let q = 0; q < 3; q++) heart(v.x + pad + u * (11.5 + q * 5.6), v.y + pad + u * 4.9, u * 2.3, q < k.hearts);
+  else txt(clamp(k.lap, 1, LAPS) + ' / ' + LAPS, v.x + pad + u * 17, v.y + pad + u * 4.7, u * 5.2, '#fff', 'center', false);
   if (raceT >= 0) {
     ctx.fillStyle = 'rgba(12,22,56,.66)'; rr(ctx, v.x + pad, v.y + pad + u * 10.5, u * 19, u * 7, u * 3.5); ctx.fill();
     icon('⭐', v.x + pad + u * 4.6, v.y + pad + u * 13.9, u * 5.4);
@@ -1058,11 +1067,11 @@ function renderView(v, me, vi) {
     for (let n = 0; n < 3; n++) { const on = n < lit; ctx.shadowColor = col; ctx.shadowBlur = on ? u * 4 : 0; ctx.fillStyle = on ? col : '#2a3050'; ctx.beginPath(); ctx.arc(cx + (n - 1) * u * 10, cy - u * 10, u * 3.8, 0, 7); ctx.fill(); }
     ctx.shadowBlur = 0;
   };
-  if (raceT < 0) { const c = Math.ceil(-raceT); if (raceT >= -3.6) lamps(c <= 3 ? 4 - c : 0, '#ff4040'); if (c <= 3) txt(String(c), cx, cy + u * 6, u * 16, '#ffd94a'); else if (raceT < -3.6) { txt(T.name, cx, v.y + v.h * .3, Math.min(u * 11, v.w * .8 / T.name.length), '#ffd94a'); if (cup.on) txt('第 ' + (cup.race + 1) + ' 場 / 共 3 場', cx, v.y + v.h * .42, u * 4.2); } else txt('準備…', cx, cy + u * 8, u * 10); }
+  if (raceT < 0) { const c = Math.ceil(-raceT); if (raceT >= -3.6) lamps(c <= 3 ? 4 - c : 0, '#ff4040'); if (c <= 3) txt(String(c), cx, cy + u * 6, u * 16, '#ffd94a'); else if (raceT < -3.6) { txt(T.name, cx, v.y + v.h * .3, Math.min(u * 11, v.w * .8 / T.name.length), '#ffd94a'); if (cup.on) txt('第 ' + (cup.race + 1) + ' 場 / 共 3 場', cx, v.y + v.h * .42, u * 4.2); if (battle) txt('愛心對戰！用道具打掉對手的愛心', cx, v.y + v.h * .42, Math.min(u * 4.2, v.w * .058)); } else txt('準備…', cx, cy + u * 8, u * 10); }
   else if (raceT < 1) { lamps(3, '#4dff6a'); txt(k.sb ? '火箭起跑！' : '出發！', cx, cy + u * 9, k.sb ? u * 13 : u * 16, k.sb ? '#ffd94a' : '#6dff7a'); }
   else if (k.finished) {
     const t0 = raceT - k.time;
-    confetti(v.x, v.y, v.w, v.h, t0, u); txt('完成！', cx, cy - u * 6, u * 11, '#ffd94a'); txt('第 ' + k.place + ' 名', cx, cy + u * 8, u * 14, pc); }
+    if (!k.out) confetti(v.x, v.y, v.w, v.h, t0, u); txt(k.out ? '出局了！' : !battle ? '完成！' : k.place === 1 ? '勝利！' : '時間到！', cx, cy - u * 6, u * 11, k.out ? '#ff9ab0' : '#ffd94a'); txt('第 ' + k.place + ' 名', cx, cy + u * 8, u * 14, pc); }
   else if (v.wrongT > 1) txt('↩ 方向反了！', cx, cy, u * 8, '#ff6b6b');
   else if (k.offT > .3) txt('回到賽道…', cx, cy, u * 7);
   else if (v.msgT > 0) txt(v.msg, cx, cy, Math.min(u * 10, v.w * .88 / v.msg.length), '#ffd94a');
@@ -1145,9 +1154,9 @@ function drawMenu(dv, pads) {
   const sw = Math.min(CW * .86, u * 120), sx = CW / 2 - sw / 2;
   panel(sx, u * 17, sw, u * 17, '#ffd94a');
   ctx.drawImage(tr.mini, sx + u * 3, u * 18.5, u * 14, u * 14);
-  txt(cup.on ? ['動物盃', '星光盃', '夢幻盃', '天空盃'][cup.base / 3] + '（三場積分賽）' : '單場比賽', sx + u * 21, u * 20.6, u * 2.8, cup.on ? '#ffd94a' : '#bcd', 'left', false);
+  txt(cup.on ? ['動物盃', '星光盃', '夢幻盃', '天空盃'][cup.base / 3] + '（三場積分賽）' : battle ? '愛心對戰（每人 3 顆愛心）' : '單場比賽', sx + u * 21, u * 20.6, u * 2.8, cup.on ? '#ffd94a' : battle ? '#ff9ab0' : '#bcd', 'left', false);
   txt(cup.on ? TRACKS.slice(cup.base, cup.base + 3).map(t => t.name.slice(2)).join(' → ') : '◀ ' + tr.name + ' ▶', sx + u * 21, u * 25.8, u * 4.8, '#fff', 'left');
-  txt('X 鍵（鍵盤 R）切換：單場或盃賽（共 4 個盃）', sx + u * 21, u * 31, u * 2.3, '#ffd94a', 'left', false);
+  txt('X 鍵（鍵盤 R）切換：單場、盃賽或愛心對戰', sx + u * 21, u * 31, u * 2.3, '#ffd94a', 'left', false);
   txt('LB / RB 換賽道（鍵盤 Q / E）', sx + sw - u * 3, u * 21, u * 2.3, '#bcd', 'right', false);
   txt('難度：' + DIFFS[diffIdx].n, sx + sw - u * 3, u * 26, u * 3.4, '#9f9', 'right');
   txt('Y 鍵切換（鍵盤 T）', sx + sw - u * 3, u * 30.5, u * 2.3, '#bcd', 'right', false);
@@ -1177,8 +1186,8 @@ const fmtT = t => Math.floor(t / 60) + ':' + (t % 60).toFixed(2).padStart(5, '0'
 function drawResults() {
   const u = CH / 100;
   ctx.fillStyle = 'rgba(8,14,40,.78)'; ctx.fillRect(0, 0, CW, CH);
-  txt(cup.on ? '🏆 第 ' + (cup.race + 1) + ' 場：' + T.name + ' 🏆' : '🏆 比賽結果 🏆', CW / 2, u * 11, cup.on ? u * 6.5 : u * 8, '#ffd94a');
-  if (bestT[T.name]) txt(newRec ? '⭐ 新紀錄！' + newRec.char.n + ' ' + fmtT(bestT[T.name]) + ' ⭐' : T.name + ' 最佳紀錄 ' + fmtT(bestT[T.name]), CW / 2, u * 17.6, u * 3.2, newRec ? 'hsl(' + ((gTime * 200) % 360) + ',100%,75%)' : '#cfe', 'center', !!newRec);
+  txt(cup.on ? '🏆 第 ' + (cup.race + 1) + ' 場：' + T.name + ' 🏆' : battle ? '🏆 對戰結果 🏆' : '🏆 比賽結果 🏆', CW / 2, u * 11, cup.on ? u * 6.5 : u * 8, '#ffd94a');
+  if (!battle && bestT[T.name]) txt(newRec ? '⭐ 新紀錄！' + newRec.char.n + ' ' + fmtT(bestT[T.name]) + ' ⭐' : T.name + ' 最佳紀錄 ' + fmtT(bestT[T.name]), CW / 2, u * 17.6, u * 3.2, newRec ? 'hsl(' + ((gTime * 200) % 360) + ',100%,75%)' : '#cfe', 'center', !!newRec);
   const order = karts.slice().sort((a, b) => a.place - b.place), w = Math.min(CW * .7, u * 110), x = CW / 2 - w / 2;
   order.forEach((k, i) => {
     const y = u * 22 + i * u * 10.5;
@@ -1187,7 +1196,7 @@ function drawResults() {
     if (k.char.front) ctx.drawImage(k.char.front, x + u * 16 - u * 4 / k.char.far, y + u * .5, u * 8 / k.char.far, u * 8); else emo(k.char.e, x + u * 16, y + u * 5, u * 6);
     txt(k.char.n + (k.human >= 0 ? '（玩家' + (k.human + 1) + '）' : ''), x + u * 23, y + u * 4.7, u * 4.2, '#fff', 'left');
     if (cup.on) { txt('+' + CUP_PTS[i], x + w - u * 22, y + u * 4.7, u * 3.6, '#9f9', 'right'); txt((cup.pts[CHARS.indexOf(k.char)] || 0) + ' 分', x + w - u * 4, y + u * 4.7, u * 4.2, '#ffd94a', 'right'); }
-    else txt(k.finished ? fmtT(k.time) : '—', x + w - u * 4, y + u * 4.7, u * 4, '#fff', 'right');
+    else txt(battle ? (k.out ? '出局' : '剩 ' + k.hearts + ' 顆愛心') : k.finished ? fmtT(k.time) : '—', x + w - u * 4, y + u * 4.7, u * 4, '#fff', 'right');
   });
   txt(!cup.on ? '按 A 鍵（或空白鍵 / Enter）再玩一次' : cup.race < 2 ? '按 A 鍵：下一場 → ' + TRACKS[cup.base + cup.race + 1].name : '按 A 鍵：頒獎典禮！', CW / 2, u * 90, u * 4.2, '#6dff7a');
 }
