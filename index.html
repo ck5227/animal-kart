@@ -415,11 +415,11 @@ addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
 addEventListener('pointerdown', audioInit);
 
 const KEYMAP = [
-  { left: 'KeyA', right: 'KeyD', up: 'KeyW', down: 'KeyS', drift: ['ShiftLeft', 'Space'], item: ['KeyE'], confirm: ['Space'], back: ['Escape'], lb: ['KeyQ'], rb: ['KeyE'], y: ['KeyT'], x: ['KeyR'] },
-  { left: 'ArrowLeft', right: 'ArrowRight', up: 'ArrowUp', down: 'ArrowDown', drift: ['ShiftRight', 'Slash'], item: ['Period', 'Comma'], confirm: ['Enter'], back: ['Backspace'], lb: ['BracketLeft'], rb: ['BracketRight'], y: ['KeyY'], x: ['KeyU'] },
+  { left: 'KeyA', right: 'KeyD', up: 'KeyW', down: 'KeyS', drift: ['ShiftLeft', 'Space'], item: ['KeyE'], confirm: ['Space'], back: ['Escape'], lb: ['KeyQ'], rb: ['KeyE'], y: ['KeyT'], x: ['KeyR'], horn: ['KeyC'] },
+  { left: 'ArrowLeft', right: 'ArrowRight', up: 'ArrowUp', down: 'ArrowDown', drift: ['ShiftRight', 'Slash'], item: ['Period', 'Comma'], confirm: ['Enter'], back: ['Backspace'], lb: ['BracketLeft'], rb: ['BracketRight'], y: ['KeyY'], x: ['KeyU'], horn: ['KeyL'] },
 ];
-const EDGE = ['up', 'down', 'left', 'right', 'confirm', 'back', 'lb', 'rb', 'y', 'x', 'start', 'item', 'drift'];
-const BOOLS = ['accel', 'brake', 'drift', 'item', 'left', 'right', 'up', 'down', 'confirm', 'back', 'lb', 'rb', 'y', 'x', 'start', 'live'];
+const EDGE = ['up', 'down', 'left', 'right', 'confirm', 'back', 'lb', 'rb', 'y', 'x', 'start', 'item', 'drift', 'horn'];
+const BOOLS = ['accel', 'brake', 'drift', 'item', 'left', 'right', 'up', 'down', 'confirm', 'back', 'lb', 'rb', 'y', 'x', 'start', 'live', 'horn'];
 const DEV_IDS = ['pad0', 'pad1', 'pad2', 'pad3', 'kb0', 'kb1'];
 const DEV_NAME = { pad0: '🎮 手把 1', pad1: '🎮 手把 2', pad2: '🎮 手把 3', pad3: '🎮 手把 4', kb0: '⌨️ 鍵盤 WASD', kb1: '⌨️ 鍵盤 方向鍵', all: '🎮 任何手把或鍵盤' };
 const prevDev = {};
@@ -434,7 +434,7 @@ function readDev(id, pads) {
     if (K(m.left)) s.steer -= 1; if (K(m.right)) s.steer += 1;
     s.accel = !!K(m.up); s.brake = !!K(m.down); s.drift = any(m.drift); s.item = any(m.item);
     s.left = !!K(m.left); s.right = !!K(m.right); s.up = s.accel; s.down = s.brake;
-    s.confirm = any(m.confirm); s.back = any(m.back); s.lb = any(m.lb); s.rb = any(m.rb); s.y = any(m.y); s.x = any(m.x);
+    s.confirm = any(m.confirm); s.back = any(m.back); s.lb = any(m.lb); s.rb = any(m.rb); s.y = any(m.y); s.x = any(m.x); s.horn = any(m.horn);
   } else {
     const pad = pads[+id[3]];
     if (pad && pad.connected) {
@@ -445,7 +445,7 @@ function readDev(id, pads) {
       if (b(14)) st = -1; if (b(15)) st = 1;
       s.steer = st; s.accel = b(0) || b(7); s.brake = b(1) || b(6); s.drift = b(5); s.item = b(2) || b(3) || b(4);
       s.left = st < -.5; s.right = st > .5; s.up = b(12) || ay < -.6; s.down = b(13) || ay > .6;
-      s.confirm = b(0); s.back = b(1); s.lb = b(4); s.rb = b(5); s.y = b(3); s.x = b(2); s.start = b(9);
+      s.confirm = b(0); s.back = b(1); s.lb = b(4); s.rb = b(5); s.y = b(3); s.x = b(2); s.horn = b(10) || b(11) || b(12); s.start = b(9);
       if (s.confirm || s.start) audioInit();
     }
   }
@@ -493,7 +493,7 @@ function newKart(char, human, slot) {
   return { x: T.wx[idx] - T.ty[idx] * lat, y: T.wy[idx] + T.tx[idx] * lat, a: Math.atan2(T.ty[idx], T.tx[idx]), speed: 0, steer: 0,
     char: CHARS[char], human, wi: idx, lap: 0, prog: 0, dist: 0, finished: false, time: 0, place: slot + 1,
     item: null, rollT: 0, boostT: 0, spinT: 0, invT: 0, rainbowT: 0, driftDir: 0, driftT: 0, hop: 0, offT: 0,
-    aiOff: rnd(-35, 35), aiItemT: 0, aiVar: rnd(-.03, .03), maxMul: 1, stars: 0, padT: 0, rev: null, sb: false, shieldT: 0, tinyT: 0, r3: 0 };
+    aiOff: rnd(-35, 35), aiItemT: 0, aiVar: rnd(-.03, .03), maxMul: 1, stars: 0, padT: 0, rev: null, sb: false, shieldT: 0, tinyT: 0, r3: 0, draftT: 0, hornT: 0 };
 }
 function startRace() {
   nPlayers = players.length;
@@ -614,10 +614,11 @@ function rollItem(k) {
   return pool[(Math.random() * pool.length) | 0];
 }
 function updateKart(k, inp, dt) {
-  k.invT = Math.max(0, k.invT - dt); k.boostT = Math.max(0, k.boostT - dt); k.rainbowT = Math.max(0, k.rainbowT - dt); k.hop = Math.max(0, k.hop - dt); k.shieldT = Math.max(0, k.shieldT - dt); k.tinyT = Math.max(0, k.tinyT - dt);
+  k.invT = Math.max(0, k.invT - dt); k.boostT = Math.max(0, k.boostT - dt); k.rainbowT = Math.max(0, k.rainbowT - dt); k.hop = Math.max(0, k.hop - dt); k.shieldT = Math.max(0, k.shieldT - dt); k.tinyT = Math.max(0, k.tinyT - dt); k.hornT = Math.max(0, k.hornT - dt);
   if (k.spinT > 0) { k.spinT -= dt; k.speed *= Math.pow(.08, dt); inp = NOIN; }
   if (k.rollT > 0) { k.rollT -= dt; if (k.rollT <= 0) { k.item = rollItem(k); k.aiItemT = rnd(1, 4); if (k.item === 'rocket3') k.r3 = 3; } }
   if (inp.p.item) useItem(k);
+  if (inp.p.horn && k.hornT <= 0) { k.hornT = .7; const f = 330 + (CHARS.indexOf(k.char) % 6) * 45; beep(f, .13, 'square', .13); setTimeout(() => beep(f * 1.26, .2, 'square', .13), 130); }
   const road = onRoad(k.x, k.y), fast = k.boostT > 0 || k.rainbowT > 0;
   k.padT = Math.max(0, k.padT - dt);
   if (!k.padT) for (const p of T.pads) if (Math.hypot(k.x - p.x, k.y - p.y) < 27) { k.boostT = Math.max(k.boostT, 1); k.padT = .8; k.hop = .2; if (k.human >= 0) sfx.boost(); }
@@ -651,6 +652,8 @@ function updateKart(k, inp, dt) {
     parts.push({ x: k.x - Math.cos(k.a) * 9 + rnd(-6, 6), y: k.y - Math.sin(k.a) * 9 + rnd(-6, 6), z: 1, vz: rnd(8, 20), life: .6, max: .6, size: rnd(6, 10), col: T.dust });
   if (k.driftT > .2) for (const sd of [-1, 1]) if (Math.random() < .7)
     parts.push({ x: k.x - Math.cos(k.a) * 8 - Math.sin(k.a) * sd * 9, y: k.y - Math.sin(k.a) * 8 + Math.cos(k.a) * sd * 9, z: 1, vz: rnd(15, 45), life: .28, max: .28, size: rnd(2, 3.5), col: k.driftT > 2.6 ? '#ff5fd0' : k.driftT > 1.5 ? '#ff9a2e' : k.driftT > .7 ? '#49c8ff' : '#ffffff' });
+  if (k.rainbowT > 0) parts.push({ x: k.x - Math.cos(k.a) * 10 + rnd(-5, 5), y: k.y - Math.sin(k.a) * 10 + rnd(-5, 5), z: rnd(2, 12), vz: rnd(0, 10), life: .5, max: .5, size: rnd(1.8, 3), col: 'hsl(' + ((gTime * 600) % 360) + ',100%,65%)' });
+  else if (k.boostT > 0 && Math.random() < .7) parts.push({ x: k.x - Math.cos(k.a) * 11 + rnd(-4, 4), y: k.y - Math.sin(k.a) * 11 + rnd(-4, 4), z: 3, vz: rnd(2, 12), life: .3, max: .3, size: rnd(2.5, 4), col: Math.random() < .5 ? '#ffb52e' : '#ff6a1e' });
   // 進度
   const N = T.N; let best = 1e18, bd = 0;
   for (let d = -6; d <= 24; d++) { const i = (k.wi + d + N) % N, dx = k.x - T.wx[i], dy = k.y - T.wy[i], q = dx * dx + dy * dy; if (q < best) { best = q; bd = d; } }
@@ -684,6 +687,14 @@ function updateRace(ins, dt) {
       k.maxMul = k.human >= 0 ? .8 : DIFFS[diffIdx].m + k.aiVar + (gap > .12 ? -.1 : gap < -.12 ? .1 : 0);
     }
     updateKart(k, inp, dt);
+    // 尾流：緊跟在別的車後面一下子就會加速
+    let dr = false;
+    if (going && k.speed > 150 && !k.finished && k.boostT <= 0) for (const o of karts) if (o !== k) {
+      const dx = o.x - k.x, dy = o.y - k.y, f = dx * Math.cos(k.a) + dy * Math.sin(k.a), sd = Math.abs(-dx * Math.sin(k.a) + dy * Math.cos(k.a));
+      if (f > 15 && f < 95 && sd < 14) dr = true;
+    }
+    k.draftT = dr ? k.draftT + dt : Math.max(0, k.draftT - dt * 2);
+    if (k.draftT > 1.4) { k.draftT = 0; k.boostT = Math.max(k.boostT, .9); if (k.human >= 0) { sfx.boost(); const v = views[k.human]; v.msg = '尾流加速！'; v.msgT = 1.2; } }
   }
   // 車與車
   for (let i = 0; i < karts.length; i++) for (let j = i + 1; j < karts.length; j++) {
@@ -770,6 +781,28 @@ function txt(s, x, y, size, color = '#fff', align = 'center', stroke = true) {
 }
 function emo(s, x, y, size) { ctx.font = size + 'px ' + EMOJI_FONT; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff'; ctx.fillText(s, x, y); }
 
+// 每個賽道飄在畫面上的小東西：雪花、泡泡、落葉、火星、螢火蟲…
+const WX_N = { snow: 70, sea: 36, autumn: 34, candy: 28, lava: 40, night: 38, grass: 16, toy: 22 };
+function weather(v, u) {
+  const st = T.style, n = WX_N[st]; if (!n) return;
+  const up = st === 'sea' || st === 'lava', slow = st === 'night' ? .15 : 1;
+  for (let i = 0; i < n; i++) {
+    const r1 = (i * .6180339) % 1, r2 = (i * .7548777 + .17) % 1;
+    let y = (r2 + gTime * .09 * (.5 + r2) * slow * (up ? -1 : 1)) % 1; if (y < 0) y += 1;
+    let x = (r1 + Math.sin(gTime * (.6 + r1) + i) * .03 - v.cam.a * .35 * (.5 + r2 * .5)) % 1; if (x < 0) x += 1;
+    const X = v.x + x * v.w, Y = v.y + y * v.h, z = u * (.5 + r1 * .9), rot = gTime * (1 + r2 * 2) + i;
+    if (st === 'snow') { ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.beginPath(); ctx.arc(X, Y, z * .8, 0, 7); ctx.fill(); }
+    else if (st === 'sea') { ctx.strokeStyle = 'rgba(255,255,255,.6)'; ctx.lineWidth = u * .25; ctx.beginPath(); ctx.arc(X, Y, z * 1.2, 0, 7); ctx.stroke(); }
+    else if (st === 'lava') { ctx.fillStyle = 'rgba(255,' + (120 + (i * 37 % 100)) + ',40,' + (.25 + y * .6) + ')'; ctx.beginPath(); ctx.arc(X, Y, z * .55, 0, 7); ctx.fill(); }
+    else if (st === 'night') { ctx.fillStyle = 'rgba(255,240,150,' + (.35 + Math.sin(gTime * 3 + i * 2) * .35) + ')'; ctx.beginPath(); ctx.arc(X, Y, z * .6, 0, 7); ctx.fill(); }
+    else {
+      ctx.fillStyle = st === 'autumn' ? ['#c0392b', '#f1c40f', '#e67e22'][i % 3] : st === 'candy' ? ['#ff8fc0', '#ffffff', '#ffd94a', '#8fd8ff'][i % 4] : st === 'toy' ? ['#ff5f5f', '#4aa3ff', '#5fcf6a', '#ffd94a'][i % 4] : ['#ffffff', '#ffc4dd'][i % 2];
+      ctx.save(); ctx.translate(X, Y); ctx.rotate(rot); ctx.scale(1, Math.cos(rot * 1.7) * .6 + .4);
+      if (st === 'toy') ctx.fillRect(-z, -z * .5, z * 2, z); else { ctx.beginPath(); ctx.ellipse(0, 0, z * 1.1, z * .6, 0, 0, 7); ctx.fill(); }
+      ctx.restore();
+    }
+  }
+}
 const PCOL = ['#ff4d5e', '#3d9bff', '#ffc02e', '#3ed86b'];
 function renderView(v, me, vi) {
   const cam = v.cam, S = v.S, u = v.h / 100;
@@ -815,7 +848,7 @@ function renderView(v, me, vi) {
     o.fz = fz; o.sc = sc * S; o.X = X; o.Y = v.y + (v.hz + CAMH * sc) * S; o.px = px; list.push(o);
   };
   for (const d of T.decorList) add(d.x, d.y, d.size, { img: d.img });
-  for (const b of boxes) if (b.t <= 0) add(b.x, b.y, 26, { img: emojiSprite('🎁'), bob: 1 });
+  for (const b of boxes) if (b.t <= 0) add(b.x, b.y, 26, { img: emojiSprite('🎁'), bob: 1, glow: 1 });
   for (const h of hazards) add(h.x, h.y, 24, { img: slimeSprite });
   for (const s of stars) if (s.t <= 0) add(s.x, s.y, 15, { img: emojiSprite('⭐'), bob: 1 });
   for (const b of balls) add(b.x, b.y, 18, { img: emojiSprite('⚽'), bob: 2 });
@@ -839,6 +872,7 @@ function renderView(v, me, vi) {
       ctx.shadowBlur = 0;
       if (k.boostT > 0 || k.rainbowT > 0) for (const sx of [-.15, .15]) { const r = px * rnd(.06, .1); ctx.fillStyle = 'rgba(255,120,30,.9)'; ctx.beginPath(); ctx.arc(px * sx, -px * .09, r, 0, 7); ctx.fill(); ctx.fillStyle = '#fff2a0'; ctx.beginPath(); ctx.arc(px * sx, -px * .09, r * .5, 0, 7); ctx.fill(); }
       ctx.restore();
+      if (k.hornT > 0) txt('叭叭！', o.X + px * .55, o.Y - px * (1.25 + (.7 - k.hornT) * .3), clamp(px * .22, u * 2.4, u * 5), '#ffd94a');
       if (k.shieldT > 0) { ctx.globalAlpha = .5 + Math.sin(gTime * 6) * .12; ctx.drawImage(emojiSprite('🫧'), o.X - px * .8, o.Y - px * 1.4 - hop, px * 1.6, px * 1.6); ctx.globalAlpha = 1; }
       if (k.human >= 0 && k !== me) { const ty = o.Y - px * 1.2; txt('P' + (k.human + 1), o.X, ty, clamp(px * .28, u * 2.2, u * 6), PCOL[k.human]); }
     } else {
@@ -847,12 +881,14 @@ function renderView(v, me, vi) {
       const bob = o.bob ? Math.abs(Math.sin(gTime * 4 + o.fz * .01)) * px * (o.bob === 2 ? .25 : .12) + px * .1 : 0;
       const hh = o.hr ? px * o.hr : px;
       if (!o.hr) { ctx.fillStyle = 'rgba(0,0,0,.2)'; ctx.beginPath(); ctx.ellipse(o.X, o.Y, px * .36, px * .08, 0, 0, 7); ctx.fill(); }
+      if (o.glow) { ctx.globalAlpha = .32 + Math.sin(gTime * 6 + o.fz) * .14; ctx.fillStyle = 'hsl(' + ((gTime * 120 + o.fz) % 360) + ',100%,72%)'; ctx.beginPath(); ctx.arc(o.X, o.Y - hh * .5 - bob, px * .72, 0, 7); ctx.fill(); ctx.globalAlpha = 1; }
       ctx.drawImage(o.img, o.X - px / 2, o.Y - hh - bob, px, hh);
     }
   }
+  weather(v, u);
   // HUD
   const k = me, pad = u * 3;
-  if ((k.boostT > 0 || k.rainbowT > 0) && k.spinT <= 0) { // 速度線
+  if ((k.boostT > 0 || k.rainbowT > 0 || k.draftT > .3) && k.spinT <= 0) { // 速度線
     ctx.strokeStyle = 'rgba(255,255,255,.5)'; ctx.lineWidth = u * .35; ctx.beginPath();
     for (let n = 0; n < 16; n++) { const a = Math.random() * 6.283, r0 = rnd(.36, .5), r1 = r0 + rnd(.08, .22), X0 = v.x + v.w / 2, Y0 = v.y + v.h * .55; ctx.moveTo(X0 + Math.cos(a) * r0 * v.w * 1.1, Y0 + Math.sin(a) * r0 * v.h); ctx.lineTo(X0 + Math.cos(a) * r1 * v.w * 1.1, Y0 + Math.sin(a) * r1 * v.h); }
     ctx.stroke();
@@ -952,16 +988,26 @@ function drawMenu(dv, pads) {
   logo(CW / 2, u * 9.5, Math.min(u * 9, CW * .07));
   const nPads = pads.filter(p => p && p.connected).length;
   if (menuStage === 'mode') {
-    const cw = Math.min(CW * .36, u * 60), ch = u * 44, gap = u * 6, y = u * 25;
+    const cw = Math.min(CW * .36, u * 60), ch = u * 44, gap = u * 6, y = u * 21;
     [['🏎️', '單人遊玩', '一個人和電腦比賽'], ['🎮🎮', '多人遊玩', '2～4 人分割畫面']].forEach((m, i) => {
       const sel = modeSel === i, x = CW / 2 + (i ? gap / 2 : -gap / 2 - cw), yy = y - (sel ? u * 1.5 + Math.sin(gTime * 5) * u * .6 : 0);
       ctx.globalAlpha = sel ? 1 : .72; panel(x, yy, cw, ch, sel ? '#ffd94a' : 'rgba(255,255,255,.4)');
       icon(m[0], x + cw / 2, yy + u * 13.5, u * 19); txt(m[1], x + cw / 2, yy + u * 29, u * 6.5, sel ? '#ffd94a' : '#fff');
       txt(m[2], x + cw / 2, yy + u * 37, u * 3.2, '#cde', 'center', false); ctx.globalAlpha = 1;
     });
-    txt('◀ ▶ 選擇　　A 鍵（鍵盤：空白鍵 / Enter）確認', CW / 2, u * 77, Math.min(u * 3.8, CW * .028));
-    txt(nPads ? '🎮 已連線手把：' + nPads + ' 支' : '🎮 還沒偵測到手把：請按手把上任一鍵', CW / 2, u * 84.5, u * 3.2, nPads ? '#9f9' : '#fd8');
-    txt('F 全螢幕 · M 靜音', CW / 2, u * 92, u * 2.6, '#fff', 'center', false);
+    txt('◀ ▶ 選擇　　A 鍵（鍵盤：空白鍵 / Enter）確認', CW / 2, u * 71, Math.min(u * 3.4, CW * .026));
+    txt(nPads ? '🎮 已連線手把：' + nPads + ' 支' : '🎮 還沒偵測到手把：請按手把上任一鍵', CW / 2, u * 76.5, u * 2.8, nPads ? '#9f9' : '#fd8');
+    txt('F 全螢幕 · M 靜音', CW - u * 2, u * 2.5, u * 2.2, '#fff', 'right', false);
+    ['動物盃', '星光盃', '夢幻盃'].forEach((nm, i) => { // 獎盃收藏
+      const r = trophies[i * 3], x = CW / 2 + (i - 1) * Math.min(u * 34, CW * .27);
+      ctx.globalAlpha = r ? 1 : .35; icon('🏆', x - u * 9, u * 82.5, u * 6); ctx.globalAlpha = 1;
+      txt(nm + (r ? ' ' + ['金', '銀', '銅'][r - 1] + '牌' : ' —'), x + u * 3, u * 82.5, u * 2.8, r ? ['#ffd94a', '#e3e8f0', '#f0a55a'][r - 1] : '#dde', 'center', r ? true : false);
+    });
+    CHARS.forEach((c, i) => { // 角色遊行
+      if (!c.front) return;
+      const h = u * 11, w = h / c.far, x = ((gTime * .045 + i / CHARS.length) % 1) * (CW + w * 2) - w * 1.5;
+      ctx.drawImage(c.front, x, u * 99.5 - h - Math.abs(Math.sin(gTime * 7 + i * 1.3)) * u * .7, w, h);
+    });
     return;
   }
   const single = isSingle();
@@ -994,8 +1040,8 @@ function drawMenu(dv, pads) {
   }
   txt(single ? '選好角色按 A 鍵開始　·　B 鍵返回' : players.length < 2 ? '至少要兩位玩家：每個人按自己手把的 A 鍵加入　·　B 鍵返回' : '所有人都準備好就開始　·　B 鍵退出', CW / 2, u * 83.6, Math.min(u * 3.2, CW * .022));
   panel(CW * .06, u * 87, CW * .88, u * 11, 'rgba(255,255,255,.5)');
-  txt('🎮 下方鍵(A)/RT 加速 · 右方鍵(B)/LT 煞車倒車 · RB 甩尾 · X/Y/LB 用道具 · START 暫停', CW / 2, u * 90.6, Math.min(u * 2.7, CW * .017), '#fff', 'center', false);
-  txt('⌨️ WASD + 左Shift 甩尾 + E 道具　|　方向鍵 + 右Shift 甩尾 + 句號 道具　|　F 全螢幕 · M 靜音', CW / 2, u * 94.8, Math.min(u * 2.4, CW * .0155), '#cde', 'center', false);
+  txt('🎮 下方鍵(A)/RT 加速 · 右方鍵(B)/LT 煞車倒車 · RB 甩尾 · X/Y/LB 用道具 · 十字鍵上 喇叭 · START 暫停', CW / 2, u * 90.6, Math.min(u * 2.7, CW * .0155), '#fff', 'center', false);
+  txt('⌨️ WASD + 左Shift 甩尾 + E 道具　|　方向鍵 + 右Shift 甩尾 + 句號 道具　|　C / L 喇叭　|　F 全螢幕 · M 靜音', CW / 2, u * 94.8, Math.min(u * 2.4, CW * .0138), '#cde', 'center', false);
 }
 const fmtT = t => Math.floor(t / 60) + ':' + (t % 60).toFixed(2).padStart(5, '0');
 function drawResults() {
@@ -1013,6 +1059,11 @@ function drawResults() {
     else txt(k.finished ? fmtT(k.time) : '—', x + w - u * 4, y + u * 4.7, u * 4, '#fff', 'right');
   });
   txt(!cup.on ? '按 A 鍵（或空白鍵 / Enter）再玩一次' : cup.race < 2 ? '按 A 鍵：下一場 → ' + TRACKS[cup.base + cup.race + 1].name : '按 A 鍵：頒獎典禮！', CW / 2, u * 90, u * 4.2, '#6dff7a');
+}
+let trophies = {}; try { trophies = JSON.parse(localStorage.getItem('ak_trophies') || '{}'); } catch (e) {}
+function saveTrophy() { // 記住每個盃賽玩家拿過最好的名次
+  const rank = Object.keys(cup.pts).map(Number).sort((a, b) => cup.pts[b] - cup.pts[a]), r = rank.findIndex(c => cup.hum[c] >= 0) + 1;
+  if (r >= 1 && r <= 3 && (!trophies[cup.base] || r < trophies[cup.base])) { trophies[cup.base] = r; try { localStorage.setItem('ak_trophies', JSON.stringify(trophies)); } catch (e) {} }
 }
 function drawPodium() { // 盃賽結束的頒獎台
   const u = CH / 100, t = podT;
@@ -1077,7 +1128,7 @@ function frame(t) {
     pauseReq = false;
     if (all.p.confirm || all.p.start) {
       if (cup.on && cup.race < 2) { cup.race++; startRace(); }
-      else if (cup.on) { state = 'podium'; podT = 0; sfx.win(); }
+      else if (cup.on) { state = 'podium'; podT = 0; sfx.win(); saveTrophy(); }
       else toMenu();
     }
   } else if (state === 'podium') {
