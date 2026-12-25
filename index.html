@@ -154,6 +154,11 @@ function tracePath(g, tr) {
 TRACKS.forEach(computeWaypoints);
 
 let T = null; // 目前賽道
+let mirror = false; // 鏡像賽道：所有賽道左右顛倒
+function setMirror(m) {
+  if (m === mirror) return; mirror = m;
+  for (const tr of TRACKS) { for (const p of tr.pts) p[0] = WORLD - p[0]; tr.tex = tr.tex2 = tr.tex4 = tr.mask = null; computeWaypoints(tr); }
+}
 function buildTrack(idx) {
   const tr = TRACKS[idx];
   for (const t of TRACKS) if (t !== tr && t.tex) t.tex = t.tex2 = t.tex4 = t.mask = null; // 只留目前這條賽道的貼圖，省記憶體
@@ -748,8 +753,8 @@ function updateMenu(dv) {
   if (!players.length) { if (all.p.back) menuStage = 'mode'; return; }
   for (const p of players.slice()) {
     const s = dv[p.dev];
-    if (s.p.lb) { trackIdx = (trackIdx + TRACKS.length - 1) % TRACKS.length; sfx.ui(); }
-    if (s.p.rb) { trackIdx = (trackIdx + 1) % TRACKS.length; sfx.ui(); }
+    if (s.p.lb) { if (trackIdx === 0) setMirror(!mirror); trackIdx = (trackIdx + TRACKS.length - 1) % TRACKS.length; sfx.ui(); }
+    if (s.p.rb) { trackIdx = (trackIdx + 1) % TRACKS.length; if (trackIdx === 0) setMirror(!mirror); sfx.ui(); }
     if (s.p.y) { diffIdx = (diffIdx + 1) % DIFFS.length; sfx.ui(); }
     if (s.p.x) { if (battle && !starMode) starMode = true; else if (battle) { battle = false; starMode = false; } else if (!cup.on) { cup.on = true; cup.base = 0; } else if (cup.base + 6 <= TRACKS.length) cup.base += 3; else { cup.on = false; battle = true; } sfx.ui(); } // 單場 → 動物盃 → 星光盃 → 夢幻盃
     if (!p.ready) {
@@ -1373,9 +1378,9 @@ function drawMenu(dv, pads) {
     const dg = ctx.createLinearGradient(bx, 0, bx + bw, 0); dg.addColorStop(0, 'rgba(10,18,50,.82)'); dg.addColorStop(.55, 'rgba(10,18,50,.5)'); dg.addColorStop(1, 'rgba(10,18,50,.72)'); ctx.fillStyle = dg; ctx.fillRect(bx, by, bw, bh); ctx.restore(); }
   ctx.drawImage(tr.mini, sx + u * 3, u * 18.5, u * 14, u * 14);
   txt(cup.on ? ['動物盃', '星光盃', '夢幻盃', '天空盃', '歡樂盃', '探險盃'][cup.base / 3] + '（三場積分賽）' : starMode ? '星星收集賽（90 秒撿最多星星）' : battle ? '愛心對戰（每人 3 顆愛心）' : '單場比賽', sx + u * 21, u * 20.6, u * 2.8, cup.on ? '#ffd94a' : battle ? '#ff9ab0' : '#bcd', 'left', false);
-  txt(cup.on ? TRACKS.slice(cup.base, cup.base + 3).map(t => t.name.slice(2)).join(' → ') : '◀ ' + tr.name + ' ▶', sx + u * 21, u * 25.8, u * 4.8, '#fff', 'left');
+  txt(cup.on ? TRACKS.slice(cup.base, cup.base + 3).map(t => t.name.slice(2)).join(' → ') : '◀ ' + tr.name + (mirror ? '（鏡像）' : '') + ' ▶', sx + u * 21, u * 25.8, u * 4.8, '#fff', 'left');
   txt('X 鍵（鍵盤 R）切換：單場、盃賽、愛心對戰、星星收集賽', sx + u * 21, u * 31, u * 2.3, '#ffd94a', 'left', false);
-  txt('LB / RB 換賽道（鍵盤 Q / E）', sx + sw - u * 3, u * 21, u * 2.3, '#bcd', 'right', false);
+  txt(mirror ? '鏡像賽道：左右顛倒 · 再轉一輪變回來' : 'LB / RB 換賽道（鍵盤 Q / E）· 轉一輪變鏡像', sx + sw - u * 3, u * 21, u * 2.3, '#bcd', 'right', false);
   txt('難度：' + DIFFS[diffIdx].n, sx + sw - u * 3, u * 26, u * 3.4, '#9f9', 'right');
   txt('Y 鍵切換（鍵盤 T）', sx + sw - u * 3, u * 30.5, u * 2.3, '#bcd', 'right', false);
   // 玩家卡片
