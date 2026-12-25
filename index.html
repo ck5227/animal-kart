@@ -1040,7 +1040,20 @@ function renderGround(v) { // 地面：整數定點取樣；遠處改用縮小�
     const lv = !t2 || step < 1.6 ? 0 : step < 3.2 ? 1 : 2, tex = lv === 0 ? t1 : lv === 1 ? t2 : t4, sh = 11 - lv, fx = 16 + lv;
     let wx = Math.round(x0 * 65536), wy = Math.round(y0 * 65536), o = y * W; const dx = Math.round(dxf * 65536), dy = Math.round(dyf * 65536);
     if (x0 >= 1 && y0 >= 1 && x1 >= 1 && y1 >= 1 && x0 < WORLD - 1 && y0 < WORLD - 1 && x1 < WORLD - 1 && y1 < WORLD - 1) {
-      if (step < .62 && !lowQ) { let n = (y * 89) & 255; for (let x = 0; x < W; x++) { buf[o++] = tex[(((wy + JY[n]) >> 16) << 11) + ((wx + JX[n]) >> 16)]; wx += dx; wy += dy; n = (n + 1) & 255; } }
+      if (step < .8 && !lowQ) { // 近處放大的地方做雙線性內插，邊緣平滑
+        wx -= 32768; wy -= 32768;
+        for (let x = 0; x < W; x++) {
+          let i = ((wy >> 16) << 11) + (wx >> 16); if (i > 4192253) i = 4192253;
+          const fu = (wx >> 9) & 127, fv = (wy >> 9) & 127, a = tex[i], b = tex[i + 1], c = tex[i + 2048], d = tex[i + 2049];
+          let p = a & 0xff00ff, q = c & 0xff00ff;
+          p = (p + ((((b & 0xff00ff) - p) * fu) >> 7)) & 0xff00ff; q = (q + ((((d & 0xff00ff) - q) * fu) >> 7)) & 0xff00ff;
+          const rb = (p + (((q - p) * fv) >> 7)) & 0xff00ff;
+          p = a & 0xff00; q = c & 0xff00;
+          p = (p + ((((b & 0xff00) - p) * fu) >> 7)) & 0xff00; q = (q + ((((d & 0xff00) - q) * fu) >> 7)) & 0xff00;
+          buf[o++] = 0xff000000 | rb | ((p + (((q - p) * fv) >> 7)) & 0xff00);
+          wx += dx; wy += dy;
+        }
+      }
       else for (let x = 0; x < W; x++) { buf[o++] = tex[((wy >> fx) << sh) + (wx >> fx)]; wx += dx; wy += dy; }
     } else if ((x0 < 0 && x1 < 0) || (y0 < 0 && y1 < 0) || (x0 >= WORLD && x1 >= WORLD) || (y0 >= WORLD && y1 >= WORLD)) {
       buf.fill(out, o, o + W);
@@ -1215,7 +1228,8 @@ function renderView(v, me, vi) {
       ctx.globalAlpha = 1;
     }
   }
-  if (!lowQ) { if (!v.vig) { const c = v.vig = document.createElement('canvas'); c.width = 160; c.height = 120; const g2 = c.getContext('2d'), vg = g2.createRadialGradient(80, 66, 50, 80, 66, 130); vg.addColorStop(0, 'rgba(0,0,25,0)'); vg.addColorStop(1, 'rgba(0,0,25,.3)'); g2.fillStyle = vg; g2.fillRect(0, 0, 160, 120); }
+  if (!lowQ) { if (!v.vig || v.vigS !== T.style) { v.vigS = T.style; const c = v.vig = document.createElement('canvas'); c.width = 160; c.height = 120; const g2 = c.getContext('2d'), vg = g2.createRadialGradient(80, 66, 50, 80, 66, 130); vg.addColorStop(0, 'rgba(0,0,25,0)'); vg.addColorStop(1, 'rgba(0,0,25,.3)'); g2.fillStyle = vg; g2.fillRect(0, 0, 160, 120);
+      const dark = ['night', 'space', 'cave', 'lava'].includes(T.style), lg = g2.createRadialGradient(36, 4, 0, 36, 4, 120); lg.addColorStop(0, dark ? 'rgba(150,190,255,.14)' : 'rgba(255,244,205,.2)'); lg.addColorStop(.5, dark ? 'rgba(150,190,255,.04)' : 'rgba(255,244,205,.06)'); lg.addColorStop(1, 'rgba(255,255,255,0)'); g2.fillStyle = lg; g2.fillRect(0, 0, 160, 120); }
     ctx.drawImage(v.vig, v.x, v.y, v.w, v.h); }
   weather(v, u);
   if (me.spinT > 0) { ctx.fillStyle = 'rgba(255,70,70,' + (me.spinT * .22) + ')'; ctx.fillRect(v.x, v.y, v.w, v.h); }
