@@ -665,7 +665,7 @@ function makeViews() {
   const n = nPlayers, cols = n === 1 ? 1 : 2, rows = n <= 2 ? 1 : 2, w = Math.floor(CW / cols), h = Math.floor(CH / rows);
   for (let i = 0; i < n; i++) {
     const x = (i % cols) * w, y = Math.floor(i / cols) * h;
-    const W = lowQ ? (n === 1 ? 640 : n === 2 ? 460 : 360) : (n === 1 ? 800 : n === 2 ? 560 : 420), H = clamp(Math.round(W * h / w), 120, 900);
+    const W = lowQ ? (n === 1 ? 640 : n === 2 ? 460 : 360) : (n === 1 ? 920 : n === 2 ? 640 : 460), H = clamp(Math.round(W * h / w), 120, 900);
     const oc = document.createElement('canvas'); oc.width = W; oc.height = H;
     const octx = oc.getContext('2d'), img = octx.createImageData(W, H);
     views.push({ x, y, w, h, W, H, oc, octx, img, buf: new Uint32Array(img.data.buffer), hz: Math.round(H * .38), f: Math.min(W * .9, H * .85), f0: Math.min(W * .9, H * .85), fz: 0, S: w / W,
@@ -1027,6 +1027,8 @@ function updateRace(ins, dt) {
 }
 
 /* ---------------- 繪圖：地面 (Mode-7 式透視) ---------------- */
+const JX = new Int32Array(256), JY = new Int32Array(256);
+for (let i = 0; i < 256; i++) { JX[i] = ((i * 0.6180339887) % 1 - .5) * 65536 | 0; JY[i] = ((i * 0.7548776662) % 1 - .5) * 65536 | 0; }
 function renderGround(v) { // 地面：整數定點取樣；遠處改用縮小過的貼圖，不閃爍也比較快
   const cam = v.cam, W = v.W, H = v.H, hz = v.hz, buf = v.buf, out = T.outCol, f = v.f;
   const cs = Math.cos(cam.a), sn = Math.sin(cam.a), t1 = T.tex, t2 = T.tex2, t4 = T.tex4;
@@ -1037,7 +1039,8 @@ function renderGround(v) { // 地面：整數定點取樣；遠處改用縮小�
     const lv = !t2 || step < 1.6 ? 0 : step < 3.2 ? 1 : 2, tex = lv === 0 ? t1 : lv === 1 ? t2 : t4, sh = 11 - lv, fx = 16 + lv;
     let wx = Math.round(x0 * 65536), wy = Math.round(y0 * 65536), o = y * W; const dx = Math.round(dxf * 65536), dy = Math.round(dyf * 65536);
     if (x0 >= 1 && y0 >= 1 && x1 >= 1 && y1 >= 1 && x0 < WORLD - 1 && y0 < WORLD - 1 && x1 < WORLD - 1 && y1 < WORLD - 1) {
-      for (let x = 0; x < W; x++) { buf[o++] = tex[((wy >> fx) << sh) + (wx >> fx)]; wx += dx; wy += dy; }
+      if (step < .62 && !lowQ) { let n = (y * 89) & 255; for (let x = 0; x < W; x++) { buf[o++] = tex[(((wy + JY[n]) >> 16) << 11) + ((wx + JX[n]) >> 16)]; wx += dx; wy += dy; n = (n + 1) & 255; } }
+      else for (let x = 0; x < W; x++) { buf[o++] = tex[((wy >> fx) << sh) + (wx >> fx)]; wx += dx; wy += dy; }
     } else if ((x0 < 0 && x1 < 0) || (y0 < 0 && y1 < 0) || (x0 >= WORLD && x1 >= WORLD) || (y0 >= WORLD && y1 >= WORLD)) {
       buf.fill(out, o, o + W);
     } else {
@@ -1147,7 +1150,7 @@ function renderView(v, me, vi) {
     if (st === 'sea' && !pano) for (let i = 0; i < 6; i++) { const rx = skyX(i * 1.05 + .3); if (rx === null) continue; ctx.fillStyle = 'rgba(255,255,255,' + (.07 + Math.sin(gTime * .8 + i * 1.7) * .04) + ')'; ctx.beginPath(); ctx.moveTo(rx - v.h * .02, v.y); ctx.lineTo(rx + v.h * .03, v.y); ctx.lineTo(rx + v.h * .16, hzY); ctx.lineTo(rx + v.h * .04, hzY); ctx.fill(); } // 海底光束
   }
   // 地面
-  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = lowQ ? 'low' : 'high';
   ctx.drawImage(v.oc, 0, v.hz + 1, v.W, v.H - v.hz - 1, v.x, hzY, v.w, v.y + v.h - hzY);
   g = ctx.createLinearGradient(0, hzY, 0, hzY + v.h * .1); g.addColorStop(0, T.sky[1]); g.addColorStop(1, 'rgba(255,255,255,0)');
   ctx.globalAlpha = .75; ctx.fillStyle = g; ctx.fillRect(v.x, hzY, v.w, v.h * .1); ctx.globalAlpha = 1;
