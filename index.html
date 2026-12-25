@@ -915,7 +915,8 @@ function updateKart(k, inp, dt) {
     if (k.human >= 0 && !k.usedShort) { const sh = T.short; if (Math.hypot(k.x - (sh.ax + sh.bx) / 2, k.y - (sh.ay + sh.by) / 2) < ROAD_W * .4) { k.usedShort = true; const v = views[k.human]; v.msg = '發現捷徑！'; v.msgT = 1.4; sfx.star(); } }
   }
   const nw = (k.wi + bd + N) % N;
-  if (bd > 0 && nw < k.wi) { k.lap++; if (!battle && k.human >= 0 && k.lap > 1 && k.lap <= LAPS) { sfx.lap(); const v = views[k.human]; v.msg = k.lap === LAPS ? '最後一圈！' : '第 ' + k.lap + ' 圈'; v.msgT = 2; } }
+  if (bd > 0 && nw < k.wi) { k.lap++; let lt = 0; if (!battle && k.lap > 1) { lt = raceT - (k.lapT0 || 0); if (lt > 5 && (!k.bestLap || lt < k.bestLap)) k.bestLap = lt; } k.lapT0 = raceT;
+    if (!battle && k.human >= 0 && k.lap > 1 && k.lap <= LAPS) { sfx.lap(); const v = views[k.human]; v.msg = (k.lap === LAPS ? '最後一圈！' : '第 ' + k.lap + ' 圈') + (lt > 5 ? '　' + fmtT(lt) : ''); v.msgT = 2.4; } }
   if (bd < 0 && nw > k.wi) k.lap--;
   k.wi = nw; k.dist = Math.sqrt(best); k.prog = k.lap * N + k.wi;
   // 跑太遠 → 自動拉回賽道
@@ -1393,12 +1394,19 @@ function drawResults() {
   if (!battle && bestT[T.name]) txt(newRec ? '⭐ 新紀錄！' + newRec.char.n + ' ' + fmtT(bestT[T.name]) + ' ⭐' : T.name + ' 最佳紀錄 ' + fmtT(bestT[T.name]), CW / 2, u * 17.6, u * 3.2, newRec ? 'hsl(' + ((gTime * 200) % 360) + ',100%,75%)' : '#cfe', 'center', !!newRec);
   if (newStick.length) txt('⭐ 達成：' + newStick.join('、') + ' ⭐', CW / 2, u * 85.6, Math.min(u * 3.4, CW * .9 / (newStick.join('、').length + 8)), 'hsl(' + ((gTime * 200) % 360) + ',100%,78%)');
   const order = karts.slice().sort((a, b) => a.place - b.place), w = Math.min(CW * .7, u * 110), x = CW / 2 - w / 2;
+  // 小獎項：每個獎給一台車，一台車最多拿一個
+  const aw = new Map();
+  if (!battle) for (const [name, f, col] of [['⭐ 星星王', k => k.stars, '#ffe94a'], ['⏱ 最快一圈', k => k.bestLap ? 1000 - k.bestLap : 0, '#8fe3ff'], ['🎁 道具王', k => k.nUse || 0, '#ff9ad5'], ['🤸 特技王', k => k.nTrick || 0, '#9f9']]) {
+    let best = null; for (const k of karts) if (!aw.has(k) && f(k) > 0 && (!best || f(k) > f(best))) best = k;
+    if (best) aw.set(best, [name + (name.includes('一圈') ? ' ' + fmtT(best.bestLap) : ''), col]);
+  }
   order.forEach((k, i) => {
     const y = u * 22 + i * u * 10.5;
     ctx.fillStyle = k.human >= 0 ? PCOL[k.human] : 'rgba(255,255,255,.14)'; ctx.globalAlpha = k.human >= 0 ? .85 : 1; rr(ctx, x, y, w, u * 9, u * 2); ctx.fill(); ctx.globalAlpha = 1;
     txt(String(i + 1), x + u * 6, y + u * 4.7, u * 6, ['#ffd94a', '#e3e8f0', '#f0a55a'][i] || '#fff');
     if (k.char.front) ctx.drawImage(k.char.front, x + u * 16 - u * 4 / k.char.far, y + u * .5, u * 8 / k.char.far, u * 8); else emo(k.char.e, x + u * 16, y + u * 5, u * 6);
-    txt(k.char.n + (k.human >= 0 ? '（玩家' + (k.human + 1) + '）' : ''), x + u * 23, y + u * 4.7, u * 4.2, '#fff', 'left');
+    txt(k.char.n + (k.human >= 0 ? '（玩家' + (k.human + 1) + '）' : ''), x + u * 23, y + u * (aw.has(k) ? 3.5 : 4.7), u * (aw.has(k) ? 3.8 : 4.2), '#fff', 'left');
+    if (aw.has(k)) txt(aw.get(k)[0], x + u * 23, y + u * 7.2, u * 2.5, aw.get(k)[1], 'left');
     if (cup.on) { txt('+' + CUP_PTS[i], x + w - u * 22, y + u * 4.7, u * 3.6, '#9f9', 'right'); txt((cup.pts[CHARS.indexOf(k.char)] || 0) + ' 分', x + w - u * 4, y + u * 4.7, u * 4.2, '#ffd94a', 'right'); }
     else txt(starMode ? k.stars + ' 顆星星' : battle ? (k.out ? '出局' : '剩 ' + k.hearts + ' 顆愛心') : k.finished ? fmtT(k.time) : '—', x + w - u * 4, y + u * 4.7, u * 4, '#fff', 'right');
   });
