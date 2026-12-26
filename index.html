@@ -679,7 +679,7 @@ function makeViews() {
 }
 function resize() {
   let dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const cap = lowQ ? 1280 * 720 : 1920 * 1080, px = innerWidth * innerHeight * dpr * dpr; if (px > cap) dpr *= Math.sqrt(cap / px);
+  const cap = lowQ ? 1280 * 720 : 2560 * 1440, px = innerWidth * innerHeight * dpr * dpr; if (px > cap) dpr *= Math.sqrt(cap / px);
   CW = cv.width = Math.max(320, Math.floor(innerWidth * dpr)); CH = cv.height = Math.max(240, Math.floor(innerHeight * dpr));
   if (state !== 'menu') makeViews();
 }
@@ -1035,6 +1035,68 @@ function updateRace(ins, dt) {
 /* ---------------- 繪圖：地面 (Mode-7 式透視) ---------------- */
 const JX = new Int32Array(256), JY = new Int32Array(256);
 for (let i = 0; i < 256; i++) { JX[i] = ((i * 0.6180339887) % 1 - .5) * 65536 | 0; JY[i] = ((i * 0.7548776662) % 1 - .5) * 65536 | 0; }
+// ===== 顯示卡地面：用 WebGL 以畫面原本的解析度畫地面（平滑濾鏡、遠景霧氣、雲影）；不支援時退回下面的處理器畫法 =====
+let GL = null, glc = null, glU = null, glTex = null, glSrc = null, glBad = false, useGL = true;
+function glInit() {
+  if (GL) return true; if (glBad) return false;
+  try {
+    glc = document.createElement('canvas'); glc.width = glc.height = 16;
+    const gl = glc.getContext('webgl', { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance' });
+    if (!gl) throw new Error('no webgl');
+    const sh = (t, src) => { const o = gl.createShader(t); gl.shaderSource(o, src); gl.compileShader(o); if (!gl.getShaderParameter(o, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(o)); return o; };
+    const p = gl.createProgram();
+    gl.attachShader(p, sh(gl.VERTEX_SHADER, 'attribute vec2 a; void main(){ gl_Position = vec4(a, 0., 1.); }'));
+    gl.attachShader(p, sh(gl.FRAGMENT_SHADER, `precision highp float;
+uniform sampler2D uT; uniform vec2 uRes; uniform vec4 uCam; uniform vec4 uP; uniform float uCH, uWorld, uTime, uSh; uniform vec3 uOut, uFog;
+float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h(i), h(i + vec2(1., 0.)), f.x), mix(h(i + vec2(0., 1.)), h(i + vec2(1., 1.)), f.x), f.y); }
+void main(){
+  float bx = gl_FragCoord.x / uRes.x * uP.x;
+  float by = uP.z + 1. + (uRes.y - gl_FragCoord.y) / uRes.y * (uP.y - uP.z - 1.);
+  float dist = uCH * uP.w / (by - uP.z), st = dist / uP.w;
+  vec2 w = uCam.xy + uCam.zw * dist + vec2(-uCam.w, uCam.z) * st * (bx - uP.x * .5);
+  vec3 t = texture2D(uT, w / uWorld).rgb;
+  float inside = step(0., w.x) * step(0., w.y) * step(w.x, uWorld) * step(w.y, uWorld);
+  vec3 c = mix(uOut, t, inside);
+  float s = n(w * .0035 + vec2(uTime * .025, uTime * .014)) * .65 + n(w * .009 - vec2(uTime * .02, 0.)) * .35;
+  c *= 1. + ((n(w * 1.9) + n(w * 5.3)) * .5 - .5) * .13 * clamp(1. - st * 1.1, 0., 1.);
+  c *= 1. - uSh * smoothstep(.5, .72, s);
+  c = mix(c, uFog, clamp((dist - 420.) / 2600., 0., .38));
+  gl_FragColor = vec4(c, 1.);
+}`));
+    gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
+    gl.useProgram(p);
+    const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    const loc = gl.getAttribLocation(p, 'a'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    glU = {}; for (const nme of ['uT', 'uRes', 'uCam', 'uP', 'uCH', 'uWorld', 'uTime', 'uSh', 'uOut', 'uFog']) glU[nme] = gl.getUniformLocation(p, nme);
+    glTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, glTex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    const an = gl.getExtension('EXT_texture_filter_anisotropic'); if (an) gl.texParameterf(gl.TEXTURE_2D, an.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(an.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+    glc.addEventListener('webglcontextlost', e => { e.preventDefault(); GL = null; glBad = true; });
+    glSrc = null; GL = gl;
+  } catch (e) { console.warn('WebGL ground off:', e && e.message); GL = null; glBad = true; }
+  return !!GL;
+}
+const hex3 = c => { const m = /^#([0-9a-f]{6})/i.exec(c || ''); const q = m ? parseInt(m[1], 16) : 0xcfeaff; return [(q >> 16 & 255) / 255, (q >> 8 & 255) / 255, (q & 255) / 255]; };
+addEventListener('keydown', e => { if (e.code === 'KeyG') useGL = !useGL; }); // G 鍵：切換顯示卡地面 / 舊畫法（比較用）
+function glGround(v, hzY) { // 回傳 true 表示已經畫到主畫布
+  if (!useGL || !T.tex || !glInit()) return false;
+  const gl = GL, gw = Math.max(2, Math.round(v.w)), gh = Math.max(2, Math.round(v.y + v.h - hzY));
+  if (glc.width !== gw || glc.height !== gh) { glc.width = gw; glc.height = gh; }
+  gl.viewport(0, 0, gw, gh);
+  if (glSrc !== T.tex) { // 換賽道時把地面貼圖上傳到顯示卡
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, WORLD, WORLD, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(T.tex.buffer)); gl.generateMipmap(gl.TEXTURE_2D); glSrc = T.tex;
+    const o = T.outCol, fg = hex3(T.sky[1]);
+    gl.uniform3f(glU.uOut, (o & 255) / 255, (o >> 8 & 255) / 255, (o >> 16 & 255) / 255); gl.uniform3f(glU.uFog, fg[0], fg[1], fg[2]);
+    gl.uniform1f(glU.uSh, ['night', 'space', 'cave', 'lava'].includes(T.style) ? 0 : .17); gl.uniform1f(glU.uCH, CAMH); gl.uniform1f(glU.uWorld, WORLD); gl.uniform1i(glU.uT, 0);
+  }
+  const cam = v.cam;
+  gl.uniform2f(glU.uRes, gw, gh); gl.uniform4f(glU.uCam, cam.x, cam.y, Math.cos(cam.a), Math.sin(cam.a)); gl.uniform4f(glU.uP, v.W, v.H, v.hz, v.f); gl.uniform1f(glU.uTime, gTime % 4000);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  ctx.drawImage(glc, 0, 0, gw, gh, v.x, hzY, v.w, v.y + v.h - hzY);
+  return !gl.isContextLost();
+}
 function renderGround(v) { // 地面：整數定點取樣；遠處改用縮小過的貼圖，不閃爍也比較快
   const cam = v.cam, W = v.W, H = v.H, hz = v.hz, buf = v.buf, out = T.outCol, f = v.f;
   const cs = Math.cos(cam.a), sn = Math.sin(cam.a), t1 = T.tex, t2 = T.tex2, t4 = T.tex4;
@@ -1108,7 +1170,6 @@ function weather(v, u) {
 const PCOL = ['#ff4d5e', '#3d9bff', '#ffc02e', '#3ed86b'];
 function renderView(v, me, vi) {
   const cam = v.cam, S = v.S, u = v.h / 100;
-  renderGround(v);
   ctx.save(); ctx.beginPath(); ctx.rect(v.x, v.y, v.w, v.h); ctx.clip();
   const hzY = v.y + (v.hz + 1) * S;
   // 天空
@@ -1170,7 +1231,7 @@ function renderView(v, me, vi) {
   }
   // 地面
   ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = lowQ ? 'low' : 'high';
-  ctx.drawImage(v.oc, 0, v.hz + 1, v.W, v.H - v.hz - 1, v.x, hzY, v.w, v.y + v.h - hzY);
+  if (!glGround(v, hzY)) { renderGround(v); ctx.drawImage(v.oc, 0, v.hz + 1, v.W, v.H - v.hz - 1, v.x, hzY, v.w, v.y + v.h - hzY); }
   g = ctx.createLinearGradient(0, hzY, 0, hzY + v.h * .1); g.addColorStop(0, T.sky[1]); g.addColorStop(1, 'rgba(255,255,255,0)');
   ctx.globalAlpha = .75; ctx.fillStyle = g; ctx.fillRect(v.x, hzY, v.w, v.h * .1); ctx.globalAlpha = 1;
   // 物件
