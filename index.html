@@ -1074,7 +1074,7 @@ void main(){
   gl_Position = vec4(lat * uP.w / (uP.x * .5), (1. - 2. * uP.z / uP.y) * fz - 2. * (uCZ - h) * uP.w / uP.y, (fz * 20006. - 240000.) / 19994., fz);
 }`));
     gl.attachShader(p, sh(gl.FRAGMENT_SHADER, `precision highp float;
-uniform sampler2D uT; uniform vec4 uP; uniform float uWorld, uTime, uSh, uFx; uniform vec3 uOut, uFog;
+uniform sampler2D uT; uniform vec4 uP; uniform float uWorld, uTime, uSh, uFx, uNK; uniform vec3 uOut, uFog; uniform vec4 uK[8];
 varying vec2 vW; varying float vZ; varying float vL;
 float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h(i), h(i + vec2(1., 0.)), f.x), mix(h(i + vec2(0., 1.)), h(i + vec2(1., 1.)), f.x), f.y); }
@@ -1104,6 +1104,12 @@ void main(){
   float s = n(w * .0035 + vec2(uTime * .025, uTime * .014)) * .65 + n(w * .009 - vec2(uTime * .02, 0.)) * .35;
   c *= 1. - uSh * smoothstep(.5, .72, s);
   c *= .74 + .35 * vL;
+  if (uNK > .5) { // 暗的賽道：每台車的車頭燈在前方地面照出一片光
+    float lit = 0.;
+    for (int i = 0; i < 8; i++) { if (float(i) >= uNK) break; vec2 p = w - uK[i].xy; float fw = dot(p, uK[i].zw), sd = dot(p, vec2(-uK[i].w, uK[i].z)), wd = 16. + max(fw, 0.) * .34;
+      lit += smoothstep(-4., 22., fw) * exp(-max(fw, 0.) / 150.) * exp(-sd * sd / (2. * wd * wd)) + .35 * exp(-dot(p, p) / 900.); }
+    c = c * (.64 + min(lit, 1.6) * 1.15) + vec3(1., .9, .62) * min(lit, 1.) * .14;
+  }
   c = mix(c, uFog, clamp((vZ - 420.) / 2600., 0., .38));
   gl_FragColor = vec4(c, 1.);
 }`));
@@ -1120,7 +1126,7 @@ void main(){
     const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(vs), gl.STATIC_DRAW);
     const ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(ix), gl.STATIC_DRAW);
     const loc = gl.getAttribLocation(p, 'a'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-    glU = {}; for (const nme of ['uFx', 'uT', 'uCam', 'uP', 'uCZ', 'uWorld', 'uTime', 'uSh', 'uOut', 'uFog', 'uH', 'uHp']) glU[nme] = gl.getUniformLocation(p, nme);
+    glU = {}; for (const nme of ['uNK', 'uK', 'uFx', 'uT', 'uCam', 'uP', 'uCZ', 'uWorld', 'uTime', 'uSh', 'uOut', 'uFog', 'uH', 'uHp']) glU[nme] = gl.getUniformLocation(p, nme);
     glTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, glTex);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
@@ -1154,6 +1160,7 @@ function glGround(v, hzY) { // 回傳 true 表示已經畫到主畫布
   }
   const cam = v.cam;
   gl.uniform4f(glU.uCam, cam.x, cam.y, Math.cos(cam.a), Math.sin(cam.a)); gl.uniform4f(glU.uP, v.W, v.H, v.hz, v.f); gl.uniform1f(glU.uCZ, v.cz); gl.uniform1f(glU.uTime, gTime % 4000);
+  if (['night', 'space', 'cave'].includes(T.style)) { const ks = karts.filter(k => !k.out).slice(0, 8), fa = new Float32Array(32); ks.forEach((k, i) => { fa[i * 4] = k.x; fa[i * 4 + 1] = k.y; fa[i * 4 + 2] = Math.cos(k.a); fa[i * 4 + 3] = Math.sin(k.a); }); gl.uniform4fv(glU.uK, fa); gl.uniform1f(glU.uNK, ks.length); } else gl.uniform1f(glU.uNK, 0);
   gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   gl.drawElements(gl.TRIANGLES, glN, gl.UNSIGNED_SHORT, 0);
   ctx.drawImage(glc, 0, 0, gw, gh, v.x, v.y, v.w, v.h);
