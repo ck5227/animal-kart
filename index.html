@@ -673,7 +673,7 @@ function makeViews() {
     const W = lowQ ? (n === 1 ? 640 : n === 2 ? 460 : 360) : (n === 1 ? 920 : n === 2 ? 640 : 460), H = clamp(Math.round(W * h / w), 120, 900);
     const oc = document.createElement('canvas'); oc.width = W; oc.height = H;
     const octx = oc.getContext('2d'), img = octx.createImageData(W, H);
-    views.push({ x, y, w, h, W, H, oc, octx, img, buf: new Uint32Array(img.data.buffer), hz: Math.round(H * .38), f: Math.min(W * .9, H * .85), f0: Math.min(W * .9, H * .85), fz: 0, S: w / W,
+    views.push({ x, y, w, h, W, H, oc, octx, img, buf: new Uint32Array(img.data.buffer), hz: Math.round(H * .38), hz0: Math.round(H * .38), pit: 0, f: Math.min(W * .9, H * .85), f0: Math.min(W * .9, H * .85), fz: 0, S: w / W,
       cam: old[i] ? old[i].cam : { x: 0, y: 0, a: 0 }, msg: '', msgT: 0, wrongT: 0 });
   }
 }
@@ -1238,7 +1238,10 @@ function silh(img) { // 圖片的黑色剪影（投影用），做一次存起�
 function renderView(v, me, vi) {
   const cam = v.cam, S = v.S, u = v.h / 100;
   hOn = useGL && !glBad;
-  { const tz = CAMH + Math.max(hAt(cam.x, cam.y) * .45 + hAt(me.x, me.y) * .55, hAt(cam.x, cam.y) - CAMH * .55); v.cz = v.czT === T && Math.abs(tz - v.cz) < 30 ? v.cz + (tz - v.cz) * .22 : tz; v.czT = T; }
+  { const tz = CAMH + Math.max(hAt(cam.x, cam.y) * .45 + hAt(me.x, me.y) * .55, hAt(cam.x, cam.y) - CAMH * .55); v.cz = v.czT === T && Math.abs(tz - v.cz) < 30 ? v.cz + (tz - v.cz) * .22 : tz; v.czT = T;
+    // 鏡頭跟著坡度抬頭 / 低頭：上坡時地平線往下移，看得到坡頂後面
+    const fwx = Math.cos(cam.a), fwy = Math.sin(cam.a), sl = hOn && T.hA ? (hAt(me.x + fwx * 100, me.y + fwy * 100) - hAt(me.x - fwx * 30, me.y - fwy * 30)) / 130 : 0;
+    const pt = clamp(sl * v.f * .7, -v.H * .09, v.H * .1); v.pit = Math.abs(pt - v.pit) > v.H * .15 ? pt : v.pit + (pt - v.pit) * .12; v.hz = v.hz0 + (hOn ? v.pit : 0); }
   ctx.save(); ctx.beginPath(); ctx.rect(v.x, v.y, v.w, v.h); ctx.clip();
   const hzY = v.y + (v.hz + 1) * S;
   // 天空
