@@ -1071,15 +1071,32 @@ void main(){
   gl_Position = vec4(lat * uP.w / (uP.x * .5), (1. - 2. * uP.z / uP.y) * fz - 2. * (uCZ - h) * uP.w / uP.y, (fz * 20006. - 240000.) / 19994., fz);
 }`));
     gl.attachShader(p, sh(gl.FRAGMENT_SHADER, `precision highp float;
-uniform sampler2D uT; uniform vec4 uP; uniform float uWorld, uTime, uSh; uniform vec3 uOut, uFog;
+uniform sampler2D uT; uniform vec4 uP; uniform float uWorld, uTime, uSh, uFx; uniform vec3 uOut, uFog;
 varying vec2 vW; varying float vZ; varying float vL;
 float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h(i), h(i + vec2(1., 0.)), f.x), mix(h(i + vec2(0., 1.)), h(i + vec2(1., 1.)), f.x), f.y); }
 void main(){
   vec2 w = vW; float st = vZ / uP.w;
-  vec3 t = texture2D(uT, w / uWorld).rgb;
+  vec4 tx = texture2D(uT, w / uWorld); vec3 t = tx.rgb;
   float inside = step(0., w.x) * step(0., w.y) * step(w.x, uWorld) * step(w.y, uWorld);
   vec3 c = mix(uOut, t, inside);
+  float off = mix(1., 1. - tx.a, inside), nearF = clamp(1.4 - vZ / 900., 0., 1.);
+  if (uFx > .5 && off > .01) {
+    if (uFx < 1.5) { // 水面：慢慢起伏的明暗 + 流動的波光
+      float wv = n(w * .012 + vec2(uTime * .22, uTime * .13)) - .5;
+      float sp = n(w * .07 + vec2(uTime * .9, -uTime * .5)) * n(w * .05 - vec2(uTime * .6, uTime * .7));
+      c = c * (1. + wv * .22 * off) + vec3(.9, .97, 1.) * smoothstep(.42, .7, sp) * .5 * off * nearF;
+    } else if (uFx < 2.5) { // 岩漿：紅色的地方一明一暗地發光
+      float hot = smoothstep(.12, .45, c.r - c.b) * off;
+      c += vec3(.5, .2, .02) * hot * (.45 + .55 * sin(uTime * 1.8 + n(w * .012) * 9.));
+    } else if (uFx < 3.5) { // 雪地：細碎的亮點一閃一閃
+      vec2 g = floor(w * .9); float tw = h(g + floor(uTime * 2.5 + h(g) * 7.));
+      c += vec3(1.) * step(.992, tw) * .55 * off * nearF * smoothstep(.55, .8, dot(c, vec3(.33)));
+    } else { // 雲端：飄動的雲霧
+      float cl = n(w * .008 + vec2(uTime * .12, uTime * .05)) * .6 + n(w * .021 - vec2(uTime * .09, 0.)) * .4;
+      c = mix(c, vec3(1.), smoothstep(.45, .8, cl) * .3 * off);
+    }
+  }
   c *= 1. + ((n(w * 1.9) + n(w * 5.3)) * .5 - .5) * .13 * clamp(1. - st * 1.1, 0., 1.);
   float s = n(w * .0035 + vec2(uTime * .025, uTime * .014)) * .65 + n(w * .009 - vec2(uTime * .02, 0.)) * .35;
   c *= 1. - uSh * smoothstep(.5, .72, s);
@@ -1100,7 +1117,7 @@ void main(){
     const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(vs), gl.STATIC_DRAW);
     const ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(ix), gl.STATIC_DRAW);
     const loc = gl.getAttribLocation(p, 'a'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-    glU = {}; for (const nme of ['uT', 'uCam', 'uP', 'uCZ', 'uWorld', 'uTime', 'uSh', 'uOut', 'uFog', 'uH', 'uHp']) glU[nme] = gl.getUniformLocation(p, nme);
+    glU = {}; for (const nme of ['uFx', 'uT', 'uCam', 'uP', 'uCZ', 'uWorld', 'uTime', 'uSh', 'uOut', 'uFog', 'uH', 'uHp']) glU[nme] = gl.getUniformLocation(p, nme);
     glTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, glTex);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
@@ -1119,7 +1136,14 @@ function glGround(v, hzY) { // 回傳 true 表示已經畫到主畫布
   if (glc.width !== gw || glc.height !== gh) { glc.width = gw; glc.height = gh; }
   gl.viewport(0, 0, gw, gh);
   if (glSrc !== T.tex) { // 換賽道時把地面貼圖上傳到顯示卡
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, WORLD, WORLD, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(T.tex.buffer)); gl.generateMipmap(gl.TEXTURE_2D); glSrc = T.tex;
+    // 把「是不是賽道」放進貼圖的透明度（賽道 = 255），著色器用它決定哪裡要有水波、岩漿光等效果
+    const px = new Uint8Array(T.tex.buffer.slice(0)), mk = T.mask, R = 4, row = new Uint8Array(512 * 512), dil = new Uint8Array(512 * 512);
+    for (let y = 0; y < 512; y++) { let run = 0; for (let x = 0; x < 512 + R; x++) { if (x < 512 && mk[y * 512 + x]) run = 2 * R + 1; if (run > 0 && x >= R) row[y * 512 + x - R] = 1; run--; } }
+    for (let x = 0; x < 512; x++) { let run = 0; for (let y = 0; y < 512 + R; y++) { if (y < 512 && row[y * 512 + x]) run = 2 * R + 1; if (run > 0 && y >= R) dil[(y - R) * 512 + x] = 1; run--; } }
+    for (let y = 0, o = 3; y < WORLD; y++) { const ro = (y >> 2) << 9; for (let x = 0; x < WORLD; x++, o += 4) px[o] = dil[ro + (x >> 2)] ? 255 : 0; }
+    gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, WORLD, WORLD, 0, gl.RGBA, gl.UNSIGNED_BYTE, px); gl.generateMipmap(gl.TEXTURE_2D); glSrc = T.tex;
+    gl.uniform1f(glU.uFx, { sea: 1, ocean: 1, lava: 2, snow: 3, xmas: 3, cloud: 4, skyport: 4 }[T.style] || 0);
     const o = T.outCol, fg = hex3(T.sky[1]);
     gl.uniform3f(glU.uOut, (o & 255) / 255, (o >> 8 & 255) / 255, (o >> 16 & 255) / 255); gl.uniform3f(glU.uFog, fg[0], fg[1], fg[2]);
     gl.uniform1f(glU.uSh, ['night', 'space', 'cave', 'lava'].includes(T.style) ? 0 : .17); gl.uniform1f(glU.uWorld, WORLD); gl.uniform1i(glU.uT, 0);
