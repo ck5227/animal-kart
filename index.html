@@ -1039,6 +1039,7 @@ function updateRace(ins, dt) {
 const JX = new Int32Array(256), JY = new Int32Array(256);
 for (let i = 0; i < 256; i++) { JX[i] = ((i * 0.6180339887) % 1 - .5) * 65536 | 0; JY[i] = ((i * 0.7548776662) % 1 - .5) * 65536 | 0; }
 // ===== 顯示卡地面：用 WebGL 畫有高低起伏的立體地形（網格 + 深度）；不支援時退回下面的處理器平面畫法 =====
+let glTexD = null;
 let GL = null, glc = null, glU = null, glTex = null, glSrc = null, glBad = false, useGL = true, glN = 0, hOn = false;
 // 地形高度：每條賽道一組平緩的山丘，世界邊緣降到 0
 let CREST = .12;
@@ -1074,7 +1075,7 @@ void main(){
   gl_Position = vec4(lat * uP.w / (uP.x * .5), (1. - 2. * uP.z / uP.y) * fz - 2. * (uCZ - h) * uP.w / uP.y, (fz * 20006. - 240000.) / 19994., fz);
 }`));
     gl.attachShader(p, sh(gl.FRAGMENT_SHADER, `precision highp float;
-uniform sampler2D uT; uniform vec4 uP; uniform float uWorld, uTime, uSh, uFx, uNK; uniform vec3 uOut, uFog; uniform vec4 uK[8];
+uniform sampler2D uT, uR, uG; uniform vec4 uP; uniform float uWorld, uTime, uSh, uFx, uNK, uDet; uniform vec3 uOut, uFog; uniform vec4 uK[8];
 varying vec2 vW; varying float vZ; varying float vL;
 float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(h(i), h(i + vec2(1., 0.)), f.x), mix(h(i + vec2(0., 1.)), h(i + vec2(1., 1.)), f.x), f.y); }
@@ -1083,7 +1084,13 @@ void main(){
   vec4 tx = texture2D(uT, w / uWorld); vec3 t = tx.rgb;
   float inside = step(0., w.x) * step(0., w.y) * step(w.x, uWorld) * step(w.y, uWorld);
   vec3 c = mix(uOut, t, inside);
-  float off = mix(1., 1. - tx.a, inside), nearF = clamp(1.4 - vZ / 900., 0., 1.);
+  if (uDet > .5) { // 近處細節：把路面 / 地面材質用 3 倍密度再貼一次，換掉大圖裡被放大的糊紋理，標線和路緣保留
+    float aR = smoothstep(.62, .9, tx.a) * inside, aG = (1. - smoothstep(.1, .4, tx.a)) * inside;
+    vec2 ur = w / 256., ug = w / 512.;
+    c += (texture2D(uR, ur * 3.).rgb - texture2D(uR, ur).rgb) * .85 * aR;
+    c += (texture2D(uG, ug * 3.).rgb - texture2D(uG, ug).rgb) * .85 * aG;
+  }
+  float off = mix(1., 1. - smoothstep(.1, .4, tx.a), inside), nearF = clamp(1.4 - vZ / 900., 0., 1.);
   if (uFx > .5 && off > .01) {
     if (uFx < 1.5) { // 水面：慢慢起伏的明暗 + 流動的波光
       float wv = n(w * .012 + vec2(uTime * .22, uTime * .13)) - .5;
@@ -1126,11 +1133,16 @@ void main(){
     const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(vs), gl.STATIC_DRAW);
     const ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(ix), gl.STATIC_DRAW);
     const loc = gl.getAttribLocation(p, 'a'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-    glU = {}; for (const nme of ['uNK', 'uK', 'uFx', 'uT', 'uCam', 'uP', 'uCZ', 'uWorld', 'uTime', 'uSh', 'uOut', 'uFog', 'uH', 'uHp']) glU[nme] = gl.getUniformLocation(p, nme);
+    glU = {}; for (const nme of ['uR', 'uG', 'uDet', 'uNK', 'uK', 'uFx', 'uT', 'uCam', 'uP', 'uCZ', 'uWorld', 'uTime', 'uSh', 'uOut', 'uFog', 'uH', 'uHp']) glU[nme] = gl.getUniformLocation(p, nme);
     glTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, glTex);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     const an = gl.getExtension('EXT_texture_filter_anisotropic'); if (an) gl.texParameterf(gl.TEXTURE_2D, an.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(an.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+    glTexD = [1, 2].map(u => { const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE0 + u); gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      if (an) gl.texParameterf(gl.TEXTURE_2D, an.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl.getParameter(an.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([128, 128, 128, 255])); return t; });
+    gl.activeTexture(gl.TEXTURE0);
     gl.enable(gl.DEPTH_TEST); gl.clearColor(0, 0, 0, 0);
     glc.addEventListener('webglcontextlost', e => { e.preventDefault(); GL = null; glBad = true; });
     glSrc = null; GL = gl;
@@ -1149,7 +1161,14 @@ function glGround(v, hzY) { // 回傳 true 表示已經畫到主畫布
     const px = new Uint8Array(T.tex.buffer.slice(0)), mk = T.mask, R = 4, row = new Uint8Array(512 * 512), dil = new Uint8Array(512 * 512);
     for (let y = 0; y < 512; y++) { let run = 0; for (let x = 0; x < 512 + R; x++) { if (x < 512 && mk[y * 512 + x]) run = 2 * R + 1; if (run > 0 && x >= R) row[y * 512 + x - R] = 1; run--; } }
     for (let x = 0; x < 512; x++) { let run = 0; for (let y = 0; y < 512 + R; y++) { if (y < 512 && row[y * 512 + x]) run = 2 * R + 1; if (run > 0 && y >= R) dil[(y - R) * 512 + x] = 1; run--; } }
-    for (let y = 0, o = 3; y < WORLD; y++) { const ro = (y >> 2) << 9; for (let x = 0; x < WORLD; x++, o += 4) px[o] = dil[ro + (x >> 2)] ? 255 : 0; }
+    // 透明度三段：255 = 路面內側、128 = 路緣一帶、0 = 賽道外
+    const ic = document.createElement('canvas'); ic.width = ic.height = WORLD; const ig = ic.getContext('2d', { willReadFrequently: true }); ig.lineJoin = 'round'; tracePath(ig, T); ig.strokeStyle = '#000'; ig.lineWidth = ROAD_W - 26; ig.stroke();
+    const idat = ig.getImageData(0, 0, WORLD, WORLD).data;
+    for (let y = 0, o = 3; y < WORLD; y++) { const ro = (y >> 2) << 9; for (let x = 0; x < WORLD; x++, o += 4) px[o] = idat[o] > 128 ? 255 : dil[ro + (x >> 2)] ? 128 : 0; }
+    const rI = RIMG[T.style], gI = GIMG[T.style], det = imgOK(rI) && imgOK(gI) && rI.naturalWidth === 256 && gI.naturalWidth === 512;
+    if (det) [rI, gI].forEach((im, u) => { gl.activeTexture(gl.TEXTURE1 + u); gl.bindTexture(gl.TEXTURE_2D, glTexD[u]); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, im); gl.generateMipmap(gl.TEXTURE_2D); });
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, glTex);
+    gl.uniform1i(glU.uR, 1); gl.uniform1i(glU.uG, 2); gl.uniform1f(glU.uDet, det ? 1 : 0);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, WORLD, WORLD, 0, gl.RGBA, gl.UNSIGNED_BYTE, px); gl.generateMipmap(gl.TEXTURE_2D); glSrc = T.tex;
     gl.uniform1f(glU.uFx, { sea: 1, ocean: 1, lava: 2, snow: 3, xmas: 3, cloud: 4, skyport: 4 }[T.style] || 0);
