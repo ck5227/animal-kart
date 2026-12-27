@@ -1039,7 +1039,46 @@ function updateRace(ins, dt) {
 const JX = new Int32Array(256), JY = new Int32Array(256);
 for (let i = 0; i < 256; i++) { JX[i] = ((i * 0.6180339887) % 1 - .5) * 65536 | 0; JY[i] = ((i * 0.7548776662) % 1 - .5) * 65536 | 0; }
 // ===== 顯示卡地面：用 WebGL 畫有高低起伏的立體地形（網格 + 深度）；不支援時退回下面的處理器平面畫法 =====
-let glTexD = null;
+let glTexD = null, glP = null, glB = null, glP2 = null, glU2 = null, glA2 = null, glS = null;
+// 賽道的立體結構（立體路緣、跨越賽道的拱門、路燈）：每條賽道建一次網格，跟地形一起用顯示卡畫
+function buildStruct(tr) {
+  const V = [], I = [], N = tr.N, kc = hex3(KERB[tr.style] || '#e63946'), dark = ['night', 'space', 'cave'].includes(tr.style);
+  const quad = (a, b, c, d, col, n, da, db) => { const q = V.length / 10; if (q > 65000) return; for (const [p, dd] of [[a, da], [b, db], [c, db], [d, da]]) V.push(p[0], p[1], p[2], col[0], col[1], col[2], n[0], n[1], n[2], dd); I.push(q, q + 1, q + 2, q, q + 2, q + 3); };
+  const box = (cx, cy, z0, z1, hu, hv, ux, uy, col, dLen) => { // u = 橫向、v = 縱向
+    const vx = -uy, vy = ux, P = (a, b, z) => [cx + ux * a * hu + vx * b * hv, cy + uy * a * hu + vy * b * hv, z], dd = dLen ? [0, dLen] : [-1, -1];
+    quad(P(-1, -1, z1), P(1, -1, z1), P(1, 1, z1), P(-1, 1, z1), col, [0, 0, 1], dd[0], dd[1]);
+    if (z0 > 0) quad(P(-1, -1, z0), P(1, -1, z0), P(1, 1, z0), P(-1, 1, z0), col, [0, 0, -1], dd[0], dd[1]);
+    quad(P(-1, -1, z0), P(1, -1, z0), P(1, -1, z1), P(-1, -1, z1), col, [-vx, -vy, 0], dd[0], dd[1]); quad(P(-1, 1, z0), P(1, 1, z0), P(1, 1, z1), P(-1, 1, z1), col, [vx, vy, 0], dd[0], dd[1]);
+    quad(P(-1, -1, z0), P(-1, 1, z0), P(-1, 1, z1), P(-1, -1, z1), col, [-ux, -uy, 0], -1, -1); quad(P(1, -1, z0), P(1, 1, z0), P(1, 1, z1), P(1, -1, z1), col, [ux, uy, 0], -1, -1);
+  };
+  // 立體路緣：沿著賽道兩側，高 2.6，紅白相間
+  let dist = 0; const o1 = ROAD_W / 2 + 1, o2 = ROAD_W / 2 + 11, kh = 2.6;
+  for (let i = 0; i < N; i++) {
+    const j = (i + 1) % N, sl = Math.hypot(tr.wx[j] - tr.wx[i], tr.wy[j] - tr.wy[i]);
+    for (const sg of [-1, 1]) {
+      const E = (q, o, z) => [tr.wx[q] - tr.ty[q] * o * sg, tr.wy[q] + tr.tx[q] * o * sg, z], nx = -tr.ty[i] * sg, ny = tr.tx[i] * sg;
+      quad(E(i, o1, kh), E(j, o1, kh), E(j, o2, kh), E(i, o2, kh), kc, [0, 0, 1], dist, dist + sl);
+      quad(E(i, o2, 0), E(j, o2, 0), E(j, o2, kh), E(i, o2, kh), kc, [nx, ny, 0], dist, dist + sl);
+      quad(E(i, o1, 0), E(j, o1, 0), E(j, o1, kh), E(i, o1, kh), kc, [-nx, -ny, 0], dist, dist + sl);
+    }
+    dist += sl;
+  }
+  const clear = (x, y) => x > 60 && y > 60 && x < WORLD - 60 && y < WORLD - 60 && !maskAt(tr, x | 0, y | 0);
+  // 拱門：跨越賽道的門架，一圈四座
+  for (const fr of [.2, .4, .6, .8]) {
+    const i = Math.floor(N * fr), ux = -tr.ty[i], uy = tr.tx[i], po = ROAD_W / 2 + 28, x = tr.wx[i], y = tr.wy[i];
+    if (!clear(x + ux * po, y + uy * po) || !clear(x - ux * po, y - uy * po)) continue;
+    for (const sg of [-1, 1]) box(x + ux * po * sg, y + uy * po * sg, 0, 62, 5, 5, ux, uy, kc);
+    box(x, y, 50, 62, po + 5, 5, ux, uy, kc, (po + 5) * 2);
+  }
+  // 路燈：沿路左右交錯
+  for (let i = 7, q = 0; i < N; i += 14, q++) {
+    const sg = q & 1 ? 1 : -1, o = ROAD_W / 2 + 36, x = tr.wx[i] - tr.ty[i] * o * sg, y = tr.wy[i] + tr.tx[i] * o * sg; if (!clear(x, y)) continue;
+    box(x, y, 0, 25, 1.3, 1.3, 1, 0, [.36, .39, .47]); box(x, y, 25, 30, 3.2, 3.2, 1, 0, dark ? [1.25, 1.1, .7] : [.98, .96, .88]);
+    const q0 = V.length / 10 - 24; for (let k = q0; k < q0 + 24; k++) V[k * 10 + 6] = V[k * 10 + 7] = V[k * 10 + 8] = 0; // 燈罩自己發光，不吃光影
+  }
+  return { v: new Float32Array(V), i: new Uint16Array(I) };
+}
 let GL = null, glc = null, glU = null, glTex = null, glSrc = null, glBad = false, useGL = true, glN = 0, hOn = false;
 // 地形高度：每條賽道一組平緩的山丘，世界邊緣降到 0
 let CREST = .12;
@@ -1121,7 +1160,30 @@ void main(){
   gl_FragColor = vec4(c, 1.);
 }`));
     gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
-    gl.useProgram(p);
+    const p2 = gl.createProgram();
+    gl.attachShader(p2, sh(gl.VERTEX_SHADER, `attribute vec3 a; attribute vec3 col; attribute vec3 nr; attribute float d;
+uniform vec4 uCam; uniform vec4 uP; uniform float uCZ, uWorld; uniform vec4 uH; uniform vec3 uHp;
+varying vec3 vC; varying float vZ; varying float vD; varying float vLt;
+float hf(vec2 p){ float e = min(min(p.x, p.y), min(uWorld - p.x, uWorld - p.y)); float m = smoothstep(0., 160., e);
+  return uH.x * m * (1. + sin(p.x * uH.y + uHp.x) * cos(p.y * uH.z + uHp.y) * .6 + sin((p.x + p.y) * uH.w + uHp.z) * .4); }
+void main(){
+  float h = hf(a.xy) + a.z; vec2 r = a.xy - uCam.xy; float fz = dot(r, uCam.zw), lat = dot(r, vec2(-uCam.w, uCam.z));
+  vC = col; vZ = fz; vD = d; vLt = dot(nr, nr) < .01 ? -1. : dot(normalize(nr), normalize(vec3(.5, .35, .8)));
+  gl_Position = vec4(lat * uP.w / (uP.x * .5), (1. - 2. * uP.z / uP.y) * fz - 2. * (uCZ - h) * uP.w / uP.y, (fz * 20006. - 240000.) / 19994., fz);
+}`));
+    gl.attachShader(p2, sh(gl.FRAGMENT_SHADER, `precision highp float;
+uniform vec3 uFog; uniform float uAmb;
+varying vec3 vC; varying float vZ; varying float vD; varying float vLt;
+void main(){
+  vec3 c = vC; if (vD >= 0.) c = mix(c, vec3(1.), step(.5, fract(vD / 52.)));
+  if (vLt > -.5) c *= (.6 + .48 * max(vLt, 0.)) * uAmb;
+  c = mix(c, uFog, clamp((vZ - 420.) / 2600., 0., .38));
+  gl_FragColor = vec4(c, 1.);
+}`));
+    gl.linkProgram(p2); if (!gl.getProgramParameter(p2, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p2));
+    glP2 = p2; glU2 = {}; for (const nme of ['uCam', 'uP', 'uCZ', 'uWorld', 'uH', 'uHp', 'uFog', 'uAmb']) glU2[nme] = gl.getUniformLocation(p2, nme);
+    glA2 = ['a', 'col', 'nr', 'd'].map(nme => gl.getAttribLocation(p2, nme)); glS = { vb: gl.createBuffer(), ib: gl.createBuffer(), n: 0 };
+    gl.useProgram(p); glP = p;
     // 網格：世界範圍 128x128 格，外面再接一圈很大的平地當遠景
     const G = 128, vs = [], ix = [];
     for (let j = 0; j <= G; j++) for (let i = 0; i <= G; i++) vs.push(i * WORLD / G, j * WORLD / G);
@@ -1132,7 +1194,7 @@ void main(){
     glN = ix.length;
     const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(vs), gl.STATIC_DRAW);
     const ib = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint16Array(ix), gl.STATIC_DRAW);
-    const loc = gl.getAttribLocation(p, 'a'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    const loc = gl.getAttribLocation(p, 'a'); glB = { b, ib, loc };
     glU = {}; for (const nme of ['uR', 'uG', 'uDet', 'uNK', 'uK', 'uFx', 'uT', 'uCam', 'uP', 'uCZ', 'uWorld', 'uTime', 'uSh', 'uOut', 'uFog', 'uH', 'uHp']) glU[nme] = gl.getUniformLocation(p, nme);
     glTex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, glTex);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
@@ -1156,7 +1218,10 @@ function glGround(v, hzY) { // 回傳 true 表示已經畫到主畫布
   const gl = GL, gw = Math.max(2, Math.round(v.w)), gh = Math.max(2, Math.round(v.h));
   if (glc.width !== gw || glc.height !== gh) { glc.width = gw; glc.height = gh; }
   gl.viewport(0, 0, gw, gh);
-  if (glSrc !== T.tex) { // 換賽道時把地面貼圖上傳到顯示卡
+  gl.useProgram(glP); gl.bindBuffer(gl.ARRAY_BUFFER, glB.b); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, glB.ib); gl.enableVertexAttribArray(glB.loc); gl.vertexAttribPointer(glB.loc, 2, gl.FLOAT, false, 0, 0);
+  if (glSrc !== T.tex) {
+    { const st = buildStruct(T); gl.bindBuffer(gl.ARRAY_BUFFER, glS.vb); gl.bufferData(gl.ARRAY_BUFFER, st.v, gl.STATIC_DRAW); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, glS.ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, st.i, gl.STATIC_DRAW); glS.n = st.i.length;
+      gl.bindBuffer(gl.ARRAY_BUFFER, glB.b); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, glB.ib); } // 換賽道時把地面貼圖上傳到顯示卡
     // 把「是不是賽道」放進貼圖的透明度（賽道 = 255），著色器用它決定哪裡要有水波、岩漿光等效果
     const px = new Uint8Array(T.tex.buffer.slice(0)), mk = T.mask, R = 4, row = new Uint8Array(512 * 512), dil = new Uint8Array(512 * 512);
     for (let y = 0; y < 512; y++) { let run = 0; for (let x = 0; x < 512 + R; x++) { if (x < 512 && mk[y * 512 + x]) run = 2 * R + 1; if (run > 0 && x >= R) row[y * 512 + x - R] = 1; run--; } }
@@ -1182,6 +1247,16 @@ function glGround(v, hzY) { // 回傳 true 表示已經畫到主畫布
   if (['night', 'space', 'cave'].includes(T.style)) { const ks = karts.filter(k => !k.out).slice(0, 8), fa = new Float32Array(32); ks.forEach((k, i) => { fa[i * 4] = k.x; fa[i * 4 + 1] = k.y; fa[i * 4 + 2] = Math.cos(k.a); fa[i * 4 + 3] = Math.sin(k.a); }); gl.uniform4fv(glU.uK, fa); gl.uniform1f(glU.uNK, ks.length); } else gl.uniform1f(glU.uNK, 0);
   gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
   gl.drawElements(gl.TRIANGLES, glN, gl.UNSIGNED_SHORT, 0);
+  if (glS.n && !lowQ) { // 立體結構
+    const fg = hex3(T.sky[1]);
+    gl.useProgram(glP2); gl.bindBuffer(gl.ARRAY_BUFFER, glS.vb); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, glS.ib);
+    [3, 3, 3, 1].forEach((sz, q) => { if (glA2[q] >= 0) { gl.enableVertexAttribArray(glA2[q]); gl.vertexAttribPointer(glA2[q], sz, gl.FLOAT, false, 40, [0, 12, 24, 36][q]); } });
+    gl.uniform4f(glU2.uCam, cam.x, cam.y, Math.cos(cam.a), Math.sin(cam.a)); gl.uniform4f(glU2.uP, v.W, v.H, v.hz, v.f); gl.uniform1f(glU2.uCZ, v.cz); gl.uniform1f(glU2.uWorld, WORLD);
+    gl.uniform4f(glU2.uH, T.hA || 0, T.h1 || 0, T.h2 || 0, T.h3 || 0); gl.uniform3f(glU2.uHp, (T.hp1 || 0) % 6.2831853, (T.hp2 || 0) % 6.2831853, (T.hp3 || 0) % 6.2831853);
+    gl.uniform3f(glU2.uFog, fg[0], fg[1], fg[2]); gl.uniform1f(glU2.uAmb, ['night', 'space', 'cave'].includes(T.style) ? .72 : 1);
+    gl.drawElements(gl.TRIANGLES, glS.n, gl.UNSIGNED_SHORT, 0);
+    glA2.forEach(q => { if (q >= 0 && q !== glB.loc) gl.disableVertexAttribArray(q); });
+  }
   ctx.drawImage(glc, 0, 0, gw, gh, v.x, v.y, v.w, v.h);
   return !gl.isContextLost();
 }
