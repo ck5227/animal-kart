@@ -895,7 +895,7 @@ function updateKart(k, inp, dt) {
   if (k.driftDir === 0) {
     if (inp.p.drift && k.airT <= 0 && Math.abs(inp.steer) > .3 && k.speed > 110) { k.driftDir = Math.sign(inp.steer); k.driftT = 0; k.hop = .2; }
   } else if (inp.drift && k.speed > 80) {
-    k.driftT += dt;
+    k.driftT += dt; skid(k);
   } else {
     if (k.driftT > 2.6) { k.pink = 1; k.boostT = Math.max(k.boostT, 1.9); if (k.human >= 0) sfx.boost(); }
     else if (k.driftT > 1.5) { k.boostT = Math.max(k.boostT, 1.2); if (k.human >= 0) sfx.boost(); }
@@ -1041,6 +1041,20 @@ for (let i = 0; i < 256; i++) { JX[i] = ((i * 0.6180339887) % 1 - .5) * 65536 | 
 // ===== 顯示卡地面：用 WebGL 畫有高低起伏的立體地形（網格 + 深度）；不支援時退回下面的處理器平面畫法 =====
 let glTexD = null, glP = null, glB = null, glP2 = null, glU2 = null, glA2 = null, glS = null;
 // 賽道的立體結構（立體路緣、跨越賽道的拱門、路燈）：每條賽道建一次網格，跟地形一起用顯示卡畫
+// 甩尾胎痕：後輪在路面留下的黑色痕跡，存在環狀緩衝區，由顯示卡貼在地上
+const SKMAX = 700, skV = new Float32Array(SKMAX * 40); let skN = 0, skDirty = false, glSk = null, skTr = null;
+function skid(k) {
+  if (k.airT > 0 || !maskAt(T, k.x | 0, k.y | 0)) return; if (skTr !== T) { skTr = T; skN = 0; skV.fill(0); skDirty = true; }
+  const c = Math.cos(k.a), sn = Math.sin(k.a), bx = k.x - c * 7, by = k.y - sn * 7, p = [bx - sn * 7, by + c * 7, bx + sn * 7, by - c * 7];
+  if (!k.sk || raceT - k.skT > .12 || raceT < k.skT) { k.sk = p; k.skT = raceT; return; }
+  k.skT = raceT; const dx = p[0] - k.sk[0], dy = p[1] - k.sk[1], L = Math.hypot(dx, dy); if (L < 5) return; if (L > 40) { k.sk = p; return; }
+  const nx = -dy / L * 1.6, ny = dx / L * 1.6;
+  for (let w = 0; w < 2; w++) {
+    const o = (skN++ % SKMAX) * 40, ax = k.sk[w * 2], ay = k.sk[w * 2 + 1], qx = p[w * 2], qy = p[w * 2 + 1];
+    [[ax - nx, ay - ny], [ax + nx, ay + ny], [qx + nx, qy + ny], [qx - nx, qy - ny]].forEach((v, i) => { const q = o + i * 10; skV[q] = v[0]; skV[q + 1] = v[1]; skV[q + 2] = .3; skV[q + 3] = .07; skV[q + 4] = .07; skV[q + 5] = .09; skV[q + 6] = skV[q + 7] = skV[q + 8] = 0; skV[q + 9] = -1; });
+  }
+  k.sk = p; skDirty = true;
+}
 function buildStruct(tr) {
   const V = [], I = [], N = tr.N, kc = hex3(KERB[tr.style] || '#e63946'), dark = ['night', 'space', 'cave'].includes(tr.style);
   const quad = (a, b, c, d, col, n, da, db) => { const q = V.length / 10; if (q > 65000) return; for (const [p, dd] of [[a, da], [b, db], [c, db], [d, da]]) V.push(p[0], p[1], p[2], col[0], col[1], col[2], n[0], n[1], n[2], dd); I.push(q, q + 1, q + 2, q, q + 2, q + 3); };
@@ -1265,6 +1279,16 @@ function glGround(v, hzY) { // 回傳 true 表示已經畫到主畫布
     gl.uniform4f(glU2.uH, T.hA || 0, T.h1 || 0, T.h2 || 0, T.h3 || 0); gl.uniform3f(glU2.uHp, (T.hp1 || 0) % 6.2831853, (T.hp2 || 0) % 6.2831853, (T.hp3 || 0) % 6.2831853);
     gl.uniform3f(glU2.uFog, fg[0], fg[1], fg[2]); gl.uniform1f(glU2.uAmb, ['night', 'space', 'cave'].includes(T.style) ? .72 : 1);
     gl.drawElements(gl.TRIANGLES, glS.n, gl.UNSIGNED_SHORT, 0);
+    if (skN && skTr === T) { // 胎痕
+      if (!glSk || glSk.gl !== gl) { glSk = { gl, vb: gl.createBuffer(), ib: gl.createBuffer() }; const ix = new Uint16Array(SKMAX * 6); for (let q = 0; q < SKMAX; q++) ix.set([q * 4, q * 4 + 1, q * 4 + 2, q * 4, q * 4 + 2, q * 4 + 3], q * 6);
+        gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, glSk.ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, ix, gl.STATIC_DRAW); skDirty = true; }
+      gl.bindBuffer(gl.ARRAY_BUFFER, glSk.vb); if (skDirty) { gl.bufferData(gl.ARRAY_BUFFER, skV, gl.DYNAMIC_DRAW); skDirty = false; }
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, glSk.ib);
+      [3, 3, 3, 1].forEach((sz, q) => { if (glA2[q] >= 0) gl.vertexAttribPointer(glA2[q], sz, gl.FLOAT, false, 40, [0, 12, 24, 36][q]); });
+      gl.enable(gl.BLEND); gl.blendColor(0, 0, 0, .42); gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA); gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-2, -2); gl.depthMask(false);
+      gl.drawElements(gl.TRIANGLES, Math.min(skN, SKMAX) * 6, gl.UNSIGNED_SHORT, 0);
+      gl.depthMask(true); gl.disable(gl.POLYGON_OFFSET_FILL); gl.disable(gl.BLEND);
+    }
     glA2.forEach(q => { if (q >= 0 && q !== glB.loc) gl.disableVertexAttribArray(q); });
   }
   ctx.drawImage(glc, 0, 0, gw, gh, v.x, v.y, v.w, v.h);
