@@ -1071,6 +1071,16 @@ function buildStruct(tr) {
     for (const sg of [-1, 1]) box(x + ux * po * sg, y + uy * po * sg, 0, 62, 5, 5, ux, uy, kc);
     box(x, y, 50, 62, po + 5, 5, ux, uy, kc, (po + 5) * 2);
   }
+  // 彎道護欄：急彎外側的黃黑相間矮牆（只是裝飾，不會撞到）
+  for (let i = 0; i < N; i++) {
+    const j = (i + 1) % N, a = (i - 4 + N) % N, b = (i + 5) % N, cr = tr.tx[a] * tr.ty[b] - tr.ty[a] * tr.tx[b]; if (Math.abs(cr) < .42) continue;
+    const sg = cr > 0 ? -1 : 1, o = ROAD_W / 2 + 22, E = (q, oo, z) => [tr.wx[q] - tr.ty[q] * oo * sg, tr.wy[q] + tr.tx[q] * oo * sg, z];
+    const p = E(i, o, 0), p2 = E(j, o, 0); if (!clear(p[0], p[1]) || !clear(p2[0], p2[1])) continue;
+    const col = (i >> 1) & 1 ? [1, .78, .1] : [.16, .16, .2], nx = -tr.ty[i] * sg, ny = tr.tx[i] * sg;
+    quad(E(i, o, 0), E(j, o, 0), E(j, o, 13), E(i, o, 13), col, [-nx, -ny, 0], -1, -1);
+    quad(E(i, o + 4, 0), E(j, o + 4, 0), E(j, o + 4, 13), E(i, o + 4, 13), col, [nx, ny, 0], -1, -1);
+    quad(E(i, o, 13), E(j, o, 13), E(j, o + 4, 13), E(i, o + 4, 13), col, [0, 0, 1], -1, -1);
+  }
   // 路燈：沿路左右交錯
   for (let i = 7, q = 0; i < N; i += 14, q++) {
     const sg = q & 1 ? 1 : -1, o = ROAD_W / 2 + 36, x = tr.wx[i] - tr.ty[i] * o * sg, y = tr.wy[i] + tr.tx[i] * o * sg; if (!clear(x, y)) continue;
