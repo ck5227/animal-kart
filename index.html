@@ -913,7 +913,7 @@ function updateKart(k, inp, dt) {
     parts.push({ x: k.x - Math.cos(k.a) * 9 + rnd(-6, 6), y: k.y - Math.sin(k.a) * 9 + rnd(-6, 6), z: 1, vz: rnd(8, 20), life: .6, max: .6, size: rnd(6, 10), col: T.dust });
   if (k.driftT > .2) for (const sd of [-1, 1]) if (Math.random() < .7)
     parts.push({ x: k.x - Math.cos(k.a) * 8 - Math.sin(k.a) * sd * 9, y: k.y - Math.sin(k.a) * 8 + Math.cos(k.a) * sd * 9, z: 1, vz: rnd(15, 45), life: .28, max: .28, size: rnd(2, 3.5), col: k.driftT > 2.6 ? '#ff5fd0' : k.driftT > 1.5 ? '#ff9a2e' : k.driftT > .7 ? '#49c8ff' : '#ffffff' });
-  if (k.rainbowT > 0) parts.push({ x: k.x - Math.cos(k.a) * 10 + rnd(-5, 5), y: k.y - Math.sin(k.a) * 10 + rnd(-5, 5), z: rnd(2, 12), vz: rnd(0, 10), life: .5, max: .5, size: rnd(1.8, 3), col: 'hsl(' + ((gTime * 600) % 360) + ',100%,65%)' });
+  if (k.rainbowT > 0) parts.push({ x: k.x - Math.cos(k.a) * 10 + rnd(-5, 5), y: k.y - Math.sin(k.a) * 10 + rnd(-5, 5), z: rnd(2, 12), vz: rnd(0, 10), life: .5, max: .5, size: rnd(1.8, 3), col: 'hsl(' + ((gTime * 180) % 360) + ',90%,70%)' });
   else if (k.boostT > 0 && Math.random() < .7) parts.push({ x: k.x - Math.cos(k.a) * 11 + rnd(-4, 4), y: k.y - Math.sin(k.a) * 11 + rnd(-4, 4), z: 3, vz: rnd(2, 12), life: .3, max: .3, size: rnd(2.5, 4), col: Math.random() < .5 ? '#ffb52e' : '#ff6a1e' });
   // 進度
   const N = T.N; let best = 1e18, bd = 0;
@@ -1056,7 +1056,7 @@ function skid(k) {
   k.sk = p; skDirty = true;
 }
 function buildStruct(tr) {
-  const V = [], I = [], N = tr.N, kc = hex3(KERB[tr.style] || '#e63946'), dark = ['night', 'space', 'cave'].includes(tr.style);
+  const lamps = [], V = [], I = [], N = tr.N, kc = hex3(KERB[tr.style] || '#e63946'), dark = ['night', 'space', 'cave'].includes(tr.style);
   const quad = (a, b, c, d, col, n, da, db) => { const q = V.length / 10; if (q > 65000) return; for (const [p, dd] of [[a, da], [b, db], [c, db], [d, da]]) V.push(p[0], p[1], p[2], col[0], col[1], col[2], n[0], n[1], n[2], dd); I.push(q, q + 1, q + 2, q, q + 2, q + 3); };
   const box = (cx, cy, z0, z1, hu, hv, ux, uy, col, dLen) => { // u = 橫向、v = 縱向
     const vx = -uy, vy = ux, P = (a, b, z) => [cx + ux * a * hu + vx * b * hv, cy + uy * a * hu + vy * b * hv, z], dd = dLen ? [0, dLen] : [-1, -1];
@@ -1098,10 +1098,11 @@ function buildStruct(tr) {
   // 路燈：沿路左右交錯
   for (let i = 7, q = 0; i < N; i += 14, q++) {
     const sg = q & 1 ? 1 : -1, o = ROAD_W / 2 + 36, x = tr.wx[i] - tr.ty[i] * o * sg, y = tr.wy[i] + tr.tx[i] * o * sg; if (!clear(x, y)) continue;
+    lamps.push([tr.wx[i] - tr.ty[i] * (o - 40) * sg, tr.wy[i] + tr.tx[i] * (o - 40) * sg]);
     box(x, y, 0, 25, 1.3, 1.3, 1, 0, [.36, .39, .47]); box(x, y, 25, 30, 3.2, 3.2, 1, 0, dark ? [1.25, 1.1, .7] : [.98, .96, .88]);
     const q0 = V.length / 10 - 24; for (let k = q0; k < q0 + 24; k++) V[k * 10 + 6] = V[k * 10 + 7] = V[k * 10 + 8] = 0; // 燈罩自己發光，不吃光影
   }
-  return { v: new Float32Array(V), i: new Uint16Array(I) };
+  return { v: new Float32Array(V), i: new Uint16Array(I), lamps };
 }
 let GL = null, glc = null, glU = null, glTex = null, glSrc = null, glBad = false, useGL = true, glN = 0, hOn = false;
 // 地形高度：每條賽道一組平緩的山丘，世界邊緣降到 0
@@ -1161,10 +1162,10 @@ void main(){
       c = c * (1. + wv * .22 * off) + vec3(.9, .97, 1.) * smoothstep(.42, .7, sp) * .5 * off * nearF;
     } else if (uFx < 2.5) { // 岩漿：紅色的地方一明一暗地發光
       float hot = smoothstep(.12, .45, c.r - c.b) * off;
-      c += vec3(.5, .2, .02) * hot * (.45 + .55 * sin(uTime * 1.8 + n(w * .012) * 9.));
+      c += vec3(.5, .2, .02) * hot * (.62 + .3 * sin(uTime * 1.2 + n(w * .012) * 9.));
     } else if (uFx < 3.5) { // 雪地：細碎的亮點一閃一閃
-      vec2 g = floor(w * .9); float tw = h(g + floor(uTime * 2.5 + h(g) * 7.));
-      c += vec3(1.) * step(.992, tw) * .55 * off * nearF * smoothstep(.55, .8, dot(c, vec3(.33)));
+      vec2 g = floor(w * .9); float tw = h(g + floor(uTime * 1.2 + h(g) * 7.));
+      c += vec3(1.) * step(.992, tw) * .3 * off * nearF * smoothstep(.55, .8, dot(c, vec3(.33)));
     } else { // 雲端：飄動的雲霧
       float cl = n(w * .008 + vec2(uTime * .12, uTime * .05)) * .6 + n(w * .021 - vec2(uTime * .09, 0.)) * .4;
       c = mix(c, vec3(1.), smoothstep(.45, .8, cl) * .3 * off);
@@ -1244,7 +1245,7 @@ function glGround(v, hzY) { // 回傳 true 表示已經畫到主畫布
   gl.viewport(0, 0, gw, gh);
   gl.useProgram(glP); gl.bindBuffer(gl.ARRAY_BUFFER, glB.b); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, glB.ib); gl.enableVertexAttribArray(glB.loc); gl.vertexAttribPointer(glB.loc, 2, gl.FLOAT, false, 0, 0);
   if (glSrc !== T.tex) {
-    { const st = buildStruct(T); gl.bindBuffer(gl.ARRAY_BUFFER, glS.vb); gl.bufferData(gl.ARRAY_BUFFER, st.v, gl.STATIC_DRAW); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, glS.ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, st.i, gl.STATIC_DRAW); glS.n = st.i.length;
+    { const st = buildStruct(T); gl.bindBuffer(gl.ARRAY_BUFFER, glS.vb); gl.bufferData(gl.ARRAY_BUFFER, st.v, gl.STATIC_DRAW); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, glS.ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, st.i, gl.STATIC_DRAW); glS.n = st.i.length; glS.lamps = st.lamps;
       gl.bindBuffer(gl.ARRAY_BUFFER, glB.b); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, glB.ib); } // 換賽道時把地面貼圖上傳到顯示卡
     // 把「是不是賽道」放進貼圖的透明度（賽道 = 255），著色器用它決定哪裡要有水波、岩漿光等效果
     const px = new Uint8Array(T.tex.buffer.slice(0)), mk = T.mask, R = 4, row = new Uint8Array(512 * 512), dil = new Uint8Array(512 * 512);
@@ -1254,6 +1255,11 @@ function glGround(v, hzY) { // 回傳 true 表示已經畫到主畫布
     const ic = document.createElement('canvas'); ic.width = ic.height = WORLD; const ig = ic.getContext('2d', { willReadFrequently: true }); ig.lineJoin = 'round'; tracePath(ig, T); ig.strokeStyle = '#000'; ig.lineWidth = ROAD_W - 26; ig.stroke();
     const idat = ig.getImageData(0, 0, WORLD, WORLD).data;
     for (let y = 0, o = 3; y < WORLD; y++) { const ro = (y >> 2) << 9; for (let x = 0; x < WORLD; x++, o += 4) px[o] = idat[o] > 128 ? 255 : dil[ro + (x >> 2)] ? 128 : 0; }
+    if (['night', 'space', 'cave'].includes(T.style) && !lowQ) for (const [lx, ly] of glS.lamps) { // 路燈在地上照出柔和的暖色光圈：固定不閃、邊緣漸淡、亮度壓低
+      const R = 100, x0 = Math.max(0, lx - R | 0), x1 = Math.min(WORLD - 1, lx + R | 0), y0 = Math.max(0, ly - R | 0), y1 = Math.min(WORLD - 1, ly + R | 0);
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const d = Math.hypot(x - lx, y - ly) / R; if (d >= 1) continue; const f = (1 - d * d) * (1 - d * d), o = (y * WORLD + x) * 4;
+        px[o] = Math.min(255, px[o] + 62 * f); px[o + 1] = Math.min(255, px[o + 1] + 46 * f); px[o + 2] = Math.min(255, px[o + 2] + 20 * f); }
+    }
     const rI = RIMG[T.style], gI = GIMG[T.style], det = imgOK(rI) && imgOK(gI) && rI.naturalWidth === 256 && gI.naturalWidth === 512;
     if (det) [rI, gI].forEach((im, u) => { gl.activeTexture(gl.TEXTURE1 + u); gl.bindTexture(gl.TEXTURE_2D, glTexD[u]); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, im); gl.generateMipmap(gl.TEXTURE_2D); });
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, glTex);
@@ -1480,7 +1486,7 @@ function renderView(v, me, vi) {
       const k = o.kart;
       if (k !== me && o.fz < 30) return; // 貼太近的車不畫，免得擋住整個畫面
       ctx.fillStyle = 'rgba(0,0,0,.28)'; ctx.beginPath(); ctx.ellipse(o.X, o.Y, px * .5, px * .14, 0, 0, 7); ctx.fill(); if (k.shipT <= 0 && k.ghostT <= 0) castSh(k.char.sprite, o, px * k.char.wr * (k.tinyT > 0 ? .55 : k.bigT > 0 ? 1.55 : 1), px * k.char.ar * (k.tinyT > 0 ? .55 : k.bigT > 0 ? 1.55 : 1));
-      if (k.invT > 0 && k.spinT <= 0 && Math.floor(gTime * 14) % 2) return;
+      if (k.invT > 0 && k.spinT <= 0 && Math.floor(gTime * 5) % 2) return;
       const air = k.airT > 0 ? 1 - k.airT / .75 : 0, hop = (k.hop > 0 ? Math.sin(k.hop / .2 * Math.PI) * px * .18 : 0) + Math.sin(air * Math.PI) * px * .75 + (k.crT > 0 ? Math.sin((1 - k.crT / .45) * Math.PI) * px * .3 : 0);
       const roll = hOn && T.hA ? Math.atan((hAt(k.x - sn * 9, k.y + cs * 9) - hAt(k.x + sn * 9, k.y - cs * 9)) / 18) : 0; // 斜坡上車身跟著傾斜
       ctx.save(); ctx.translate(o.X, o.Y - hop); if (k.tinyT > 0) ctx.scale(.55, .55); else if (k.bigT > 0) { const z = 1.55 + Math.sin(gTime * 10) * .04; ctx.scale(z, z); } if (k.ghostT > 0) ctx.globalAlpha = .45;
@@ -1488,7 +1494,7 @@ function renderView(v, me, vi) {
       if (roll) ctx.rotate(-roll * .9);
       if (k.spinT > 0) ctx.scale(Math.cos(k.spinT * 13), 1);
       else if (k === me) ctx.rotate(k.steer * .1 + k.driftDir * .22);
-      if (k.rainbowT > 0) { ctx.shadowColor = 'hsl(' + ((gTime * 500) % 360) + ',100%,60%)'; ctx.shadowBlur = px * .5; }
+      if (k.rainbowT > 0) { ctx.shadowColor = 'hsl(' + ((gTime * 150) % 360) + ',100%,60%)'; ctx.shadowBlur = px * .5; }
       if (k.shipT > 0) { const z = px * 1.9, sp = emojiSprite('飛船'); ctx.rotate(Math.sin(gTime * 18) * .06); ctx.drawImage(sp, -z / 2, -z * .98 - Math.abs(Math.sin(gTime * 9)) * px * .08, z, z);
         for (const fx of [-.2, 0, .2]) { ctx.fillStyle = 'rgba(255,' + (140 + ((Math.random() * 90) | 0)) + ',30,.9)'; ctx.beginPath(); ctx.arc(px * fx, -px * .02, px * rnd(.08, .16), 0, 7); ctx.fill(); } }
       else {
@@ -1593,7 +1599,7 @@ function renderView(v, me, vi) {
     txt((humans[1] ? '玩家' + (vi + 1) + '：' : '') + (auto ? '自動油門，左右轉就好' : '按住下方鍵(A) 加速'), cx, v.y + v.h * .72, u * 3.8, '#fff');
     txt('小秘訣：數到 2 再按住加速，就會火箭起跑！', cx, v.y + v.h * .785, Math.min(u * 2.8, v.w * .036), '#ffd94a');
   }
-  if (boltT > 0) { ctx.fillStyle = 'rgba(255,255,170,' + Math.min(.8, boltT * 2) + ')'; ctx.fillRect(v.x, v.y, v.w, v.h); }
+  if (boltT > 0) { ctx.fillStyle = 'rgba(255,255,190,' + Math.min(.2, boltT * .5) + ')'; ctx.fillRect(v.x, v.y, v.w, v.h); }
   ctx.restore();
 }
 
