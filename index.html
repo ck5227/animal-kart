@@ -1259,6 +1259,11 @@ function glGround(v, hzY) { // 回傳 true 表示已經畫到主畫布
       gl.bindBuffer(gl.ARRAY_BUFFER, glB.b); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, glB.ib); } // 換賽道時把地面貼圖上傳到顯示卡
     // 把「是不是賽道」放進貼圖的透明度（賽道 = 255），著色器用它決定哪裡要有水波、岩漿光等效果
     const sc = !lowQ && gl.getParameter(gl.MAX_TEXTURE_SIZE) >= 4096 ? 2 : 1, G = WORLD * sc, sh = sc === 2 ? 3 : 2, hc = paintTrack(T, sc), hg = hc.getContext('2d');
+    if (!lowQ) { // 立體路緣兩側的接地陰影：路緣和地面交界處壓暗一點，看起來是放在地上而不是貼上去的
+      const ac = document.createElement('canvas'); ac.width = ac.height = G; const ag = ac.getContext('2d'); ag.scale(sc, sc); ag.lineJoin = 'round'; ag.filter = 'blur(' + 3 * sc + 'px)';
+      tracePath(ag, T); ag.strokeStyle = 'rgba(0,0,20,.32)'; ag.lineWidth = ROAD_W + 40; ag.stroke();
+      ag.globalCompositeOperation = 'destination-out'; tracePath(ag, T); ag.strokeStyle = '#000'; ag.lineWidth = ROAD_W - 12; ag.stroke();
+      hg.drawImage(ac, 0, 0, WORLD, WORLD); }
     if (!lowQ && !['night', 'space', 'cave'].includes(T.style)) { // 拱門、護欄、路燈在地上的影子（方向和其他物件的影子一致）
       hg.save(); hg.filter = 'blur(' + 4 * sc + 'px)'; hg.strokeStyle = 'rgba(0,0,25,.3)'; hg.lineCap = 'round';
       for (const wd of [4, 11, 12]) { hg.lineWidth = wd; hg.beginPath(); for (const q of glS.shadow) if (q[4] === wd) { hg.moveTo(q[0], q[1]); hg.lineTo(q[2], q[3]); } hg.stroke(); }
@@ -1541,7 +1546,7 @@ function renderView(v, me, vi) {
       const hh = o.hr ? px * o.hr : px;
       if (!o.hr) { ctx.fillStyle = 'rgba(0,0,0,.2)'; ctx.beginPath(); ctx.ellipse(o.X, o.Y, px * .36, px * .08, 0, 0, 7); ctx.fill(); if (!o.bob && !o.sway) castSh(o.img, o, px, hh); }
       if (o.glow) { ctx.globalAlpha = .32 + Math.sin(gTime * 6 + o.fz) * .14; ctx.fillStyle = o.glow === 2 ? '#ffd21e' : 'hsl(' + ((gTime * 120 + o.fz) % 360) + ',100%,72%)'; if (o.glow === 2) ctx.globalAlpha = .6 + Math.sin(gTime * 8) * .2; ctx.beginPath(); ctx.arc(o.X, o.Y - hh * .5 - bob, px * .72, 0, 7); ctx.fill(); ctx.globalAlpha = 1; }
-      if (o.fz > 600) ctx.globalAlpha = Math.max(.4, 1 - (o.fz - 600) / 1300);
+      if (o.fz > 600) ctx.globalAlpha = Math.max(.4, 1 - (o.fz - 600) / 1300) * Math.min(1, (1500 - o.fz) / 220); // 最遠處淡入，不要突然冒出來
       if (o.sway) { ctx.save(); ctx.translate(o.X, o.Y - hh / 2 - bob); if (o.sway === 3) ctx.rotate(gTime * 12); else if (o.sway === 2) ctx.scale(Math.cos(gTime * 7 + o.fz) > 0 ? 1 : -1, 1 + Math.sin(gTime * 9) * .05); else { ctx.rotate(Math.sin(gTime * 2.4 + o.fz * .05) * .16); const z = 1 + Math.sin(gTime * 5 + o.fz * .03) * .05; ctx.scale(z, z); }
         ctx.drawImage(o.img, -px / 2, -hh / 2, px, hh); ctx.restore(); }
       else ctx.drawImage(o.img, o.X - px / 2, o.Y - hh - bob, px, hh);
