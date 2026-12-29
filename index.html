@@ -777,6 +777,7 @@ function updateMenu(dv) {
 
 /* ---------------- 賽車邏輯 ---------------- */
 const NOIN = { steer: 0, accel: false, brake: false, drift: false, p: {} };
+let aiDrift = true;
 function aiInput(k) {
   const N = T.N, ti = (k.wi + 9) % N;
   const txp = T.wx[ti] - T.ty[ti] * k.aiOff, typ = T.wy[ti] + T.tx[ti] * k.aiOff;
@@ -794,7 +795,13 @@ function aiInput(k) {
   if (Math.random() < .004) k.aiOff = rnd(-38, 38);
   let useItem = false;
   if (k.item) { k.aiItemT -= 1 / 60; if (k.aiItemT <= 0) useItem = true; }
-  return { steer: clamp(d * 2.6, -1, 1), accel: true, brake: Math.abs(d) > 1 && k.speed > 140, drift: false, p: { item: useItem } };
+  let drift = false, pd = false;
+  if (k.human < 0 && !battle && diffIdx >= 1 && aiDrift) { // 電腦對手在急彎也會甩尾（輕鬆難度不會）
+    const a = (k.wi + 3) % N, b = (k.wi + 15) % N, cr = T.tx[a] * T.ty[b] - T.ty[a] * T.tx[b];
+    if (k.driftDir) drift = Math.abs(cr) > .3 && k.driftT < 1.3 && Math.sign(cr) === k.driftDir && !k.onSh;
+    else if (Math.abs(cr) > .55 && k.speed > 150 && Math.sign(d) === Math.sign(cr) && Math.abs(d) > .12 && !k.onSh && (k.aiDrCd || 0) < raceT) { pd = drift = true; k.aiDrCd = raceT + 3; k.aiDrN = (k.aiDrN || 0) + 1; }
+  }
+  return { steer: clamp(d * 2.6, -1, 1), accel: true, brake: Math.abs(d) > 1 && k.speed > 140, drift, p: { item: useItem, drift: pd } };
 }
 function spin(k) {
   if (k.invT > 0 || k.rainbowT > 0 || k.finished && k.human < 0) return false;
