@@ -107,6 +107,11 @@ const TRACKS = [
     decor: ['飛艇', '浮島', '風車', '太陽', '熱氣球', '浮島'],
     pts: [[1000,300],[1350,450],[1700,280],[1800,750],[1450,950],[1750,1300],[1550,1750],[1100,1550],[750,1780],[350,1600],[500,1150],[250,850],[450,400],[700,550]] },
 ];
+// 第七個盃賽：沿用現有場景，換成新的賽道走法
+{ const like = st => TRACKS.find(t => t.style === st);
+  TRACKS.push({ ...like('space'), name: '銀河蛇行道', pts: [[300,400],[900,300],[1500,320],[1760,600],[1500,880],[900,820],[620,1040],[900,1260],[1500,1220],[1760,1480],[1500,1740],[900,1760],[400,1700],[260,1200],[280,800]] });
+  TRACKS.push({ ...like('candy'), name: '糖果花生島', pts: [[500,350],[1000,450],[1500,330],[1780,700],[1620,1100],[1780,1500],[1400,1760],[1000,1600],[600,1760],[280,1450],[430,1050],[270,650]] });
+  TRACKS.push({ ...like('sea'), name: '海星環礁', pts: [[1024,260],[1300,640],[1760,700],[1460,1060],[1620,1560],[1024,1380],[430,1560],[590,1060],[290,700],[750,640]] }); }
 const DIFFS = [{ n: '輕鬆', m: 0.70 }, { n: '普通', m: 0.82 }, { n: '厲害', m: 0.93 }, { n: '超快', m: 0.9, sp: 1.2 }];
 const ITEM_ICON = { rocket: '🚀', rainbow: '🌈', slime: '🟢', ball: '⚽', shield: '🫧', bolt: '⚡', rocket3: '🚀🚀🚀', magnet: '🧲', bees: '🐝', tornado: '🌪️', trumpet: '📯', ghost: '👻', ship: '飛船', giant: '🎂', swap: '🪄', clock: '⏳', spring: '彈簧', bag: '星星袋' };
 
@@ -1692,8 +1697,8 @@ function drawMenu(dv, pads) {
       ms.forEach((m, i) => txt((daily.done[m[0]] ? '✔ ' : '· ') + m[1], CW - u * 2, u * (9.9 + i * 3.3), u * 2.4, daily.done[m[0]] ? '#9f9' : '#fff', 'right')); }
     { const got = STICKERS.filter(x => stickers[x[0]]).length; txt('貼紙簿 ' + got + ' / ' + STICKERS.length, u * 2, u * 2.5, u * 2.4, '#ffd94a', 'left');
       STICKERS.forEach((x, i) => { const sx = u * (3.5 + (i % 6) * 4.4), sy = u * (7 + Math.floor(i / 6) * 4.4); ctx.globalAlpha = stickers[x[0]] ? 1 : .22; icon('⭐', sx, sy, u * 3.8); ctx.globalAlpha = 1; }); }
-    ['動物盃', '星光盃', '夢幻盃', '天空盃', '歡樂盃', '探險盃'].forEach((nm, i) => { // 獎盃收藏
-      const r = trophies[i * 3], x = CW / 2 + (i - 2.5) * Math.min(u * 21, CW * .16);
+    ['動物盃', '星光盃', '夢幻盃', '天空盃', '歡樂盃', '探險盃', '銀河盃'].forEach((nm, i) => { // 獎盃收藏
+      const r = trophies[i * 3], x = CW / 2 + (i - 3) * Math.min(u * 18.5, CW * .138);
       ctx.globalAlpha = r ? 1 : .35; icon('🏆', x - u * 7.4, u * 82.5, u * 5); ctx.globalAlpha = 1;
       txt(nm + (r ? ' ' + ['金', '銀', '銅'][r - 1] : ' —'), x + u * 2.2, u * 82.5, u * 2.4, r ? ['#ffd94a', '#e3e8f0', '#f0a55a'][r - 1] : '#dde', 'center', r ? true : false);
     });
@@ -1713,7 +1718,7 @@ function drawMenu(dv, pads) {
     for (let x = bx - off, n = 0; x < bx + bw; x += iw, n++) { if (x + iw < bx) continue; if (n & 1) { ctx.save(); ctx.translate(x + iw, 0); ctx.scale(-1, 1); ctx.drawImage(im, 0, by, iw + 1, bh); ctx.restore(); } else ctx.drawImage(im, x, by, iw + 1, bh); }
     const dg = ctx.createLinearGradient(bx, 0, bx + bw, 0); dg.addColorStop(0, 'rgba(10,18,50,.82)'); dg.addColorStop(.55, 'rgba(10,18,50,.5)'); dg.addColorStop(1, 'rgba(10,18,50,.72)'); ctx.fillStyle = dg; ctx.fillRect(bx, by, bw, bh); ctx.restore(); }
   ctx.drawImage(tr.mini, sx + u * 3, u * 18.5, u * 14, u * 14);
-  txt(cup.on ? ['動物盃', '星光盃', '夢幻盃', '天空盃', '歡樂盃', '探險盃'][cup.base / 3] + '（三場積分賽）' : starMode ? '星星收集賽（90 秒撿最多星星）' : battle ? '愛心對戰（每人 3 顆愛心）' : '單場比賽', sx + u * 21, u * 20.6, u * 2.8, cup.on ? '#ffd94a' : battle ? '#ff9ab0' : '#bcd', 'left', false);
+  txt(cup.on ? ['動物盃', '星光盃', '夢幻盃', '天空盃', '歡樂盃', '探險盃', '銀河盃'][cup.base / 3] + '（三場積分賽）' : starMode ? '星星收集賽（90 秒撿最多星星）' : battle ? '愛心對戰（每人 3 顆愛心）' : '單場比賽', sx + u * 21, u * 20.6, u * 2.8, cup.on ? '#ffd94a' : battle ? '#ff9ab0' : '#bcd', 'left', false);
   txt(cup.on ? TRACKS.slice(cup.base, cup.base + 3).map(t => t.name.slice(2)).join(' → ') : '◀ ' + tr.name + (mirror ? '（鏡像）' : '') + ' ▶', sx + u * 21, u * 25.8, u * 4.8, '#fff', 'left');
   txt('X 鍵（鍵盤 R）切換：單場、盃賽、愛心對戰、星星收集賽', sx + u * 21, u * 31, u * 2.3, '#ffd94a', 'left', false);
   txt(mirror ? '鏡像賽道：左右顛倒 · 再轉一輪變回來' : 'LB / RB 換賽道（鍵盤 Q / E）· 轉一輪變鏡像', sx + sw - u * 3, u * 21, u * 2.3, '#bcd', 'right', false);
