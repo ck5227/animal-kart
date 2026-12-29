@@ -163,8 +163,36 @@ function buildTrack(idx) {
   const tr = TRACKS[idx]; terrainFor(tr, idx);
   for (const t of TRACKS) if (t !== tr && t.tex) t.tex = t.tex2 = t.tex4 = t.mask = null; // 只留目前這條賽道的貼圖，省記憶體
   if (!tr.tex) {
-    const c = document.createElement('canvas'); c.width = c.height = WORLD;
-    const g = c.getContext('2d', { willReadFrequently: true });
+    const c = paintTrack(tr, 1), g = c.getContext('2d', { willReadFrequently: true });
+    buildTrackTex(tr, c, g);
+  }
+  T = tr;
+}
+function buildTrackTex(tr, c, g) {
+    tr.tex = new Uint32Array(g.getImageData(0, 0, WORLD, WORLD).data.buffer);
+    { const mk = n => { const m = document.createElement('canvas'); m.width = m.height = n; const q = m.getContext('2d', { willReadFrequently: true }); q.imageSmoothingQuality = 'high'; q.drawImage(c, 0, 0, n, n); return new Uint32Array(q.getImageData(0, 0, n, n).data.buffer); };
+      tr.tex2 = mk(WORLD / 2); tr.tex4 = mk(WORLD / 4); } // 遠景用的縮小版
+    tr.outCol = tr.tex[0];
+    // 路面遮罩 (512 格)
+    const mc = document.createElement('canvas'); mc.width = mc.height = 512;
+    const mg = mc.getContext('2d'); mg.scale(.25, .25); mg.lineJoin = 'round';
+    tracePath(mg, tr); mg.strokeStyle = '#fff'; mg.lineWidth = ROAD_W + 14; mg.stroke();
+    if (tr.short) { mg.beginPath(); mg.moveTo(tr.short.ax, tr.short.ay); mg.lineTo(tr.short.bx, tr.short.by); mg.lineWidth = ROAD_W * .5 + 12; mg.stroke(); }
+    const md = mg.getImageData(0, 0, 512, 512).data; tr.mask = new Uint8Array(512 * 512);
+    for (let i = 0; i < 512 * 512; i++) tr.mask[i] = md[i * 4 + 3] > 128 ? 1 : 0;
+    // 裝飾
+    tr.decorList = [];
+    if (tr.short) { const sh = tr.short, L = Math.hypot(sh.bx - sh.ax, sh.by - sh.ay), ux = (sh.bx - sh.ax) / L, uy = (sh.by - sh.ay) / L;
+      for (const [t, sd] of [[.22, 1], [.78, -1]]) tr.decorList.push({ x: sh.ax + ux * L * t - uy * sd * ROAD_W * .55, y: sh.ay + uy * L * t + ux * sd * ROAD_W * .55, img: emojiSprite('路標'), size: 62 }); }
+    for (let tries = 0; tries < 900 && tr.decorList.length < 150; tries++) {
+      const x = rnd(40, WORLD - 40), y = rnd(40, WORLD - 40); let ok = true;
+      for (let a = 0; a < 8 && ok; a++) if (maskAt(tr, x + Math.cos(a * .785) * 70, y + Math.sin(a * .785) * 70)) ok = false;
+      if (ok && !maskAt(tr, x, y)) { const e = tr.decor[(Math.random() * tr.decor.length) | 0]; tr.decorList.push({ x, y, img: emojiSprite(e), size: rnd(55, 100) * ('🌻🍄🐚🦀🧊🧁🥚🐠🎃🌾💰🌺🐒🦜'.includes(e) ? .5 : 1.1) }); }
+    }
+}
+function paintTrack(tr, sc) { // sc = 解析度倍數
+    const c = document.createElement('canvas'); c.width = c.height = WORLD * sc;
+    const g = c.getContext('2d', { willReadFrequently: true }); g.scale(sc, sc);
     if (!paintGround(g, tr)) paintMounds(g, tr);
     g.lineJoin = 'round';
     tracePath(g, tr);
@@ -174,16 +202,16 @@ function buildTrack(idx) {
     if (tr.style === 'xmas') { g.lineDashOffset = 26; g.setLineDash([26, 26]); g.strokeStyle = '#e63946'; g.stroke(); g.setLineDash([]); g.lineDashOffset = 0; }
     g.strokeStyle = shade(tr.road, -12); g.lineWidth = ROAD_W; g.stroke();
     // 柏油顆粒
-    const rc = document.createElement('canvas'); rc.width = rc.height = WORLD; const rg = rc.getContext('2d');
+    const rc = document.createElement('canvas'); rc.width = rc.height = WORLD * sc; const rg = rc.getContext('2d'); rg.scale(sc, sc);
     const rtex = imgOK(RIMG[tr.style]);
     rg.fillStyle = rtex ? rg.createPattern(RIMG[tr.style], 'repeat') : tr.road; rg.fillRect(0, 0, WORLD, WORLD);
     if (!rtex) for (let i = 0; i < 70000; i++) { rg.fillStyle = Math.random() < .5 ? 'rgba(255,255,255,.035)' : 'rgba(0,0,0,.05)'; rg.beginPath(); rg.arc(Math.random() * WORLD, Math.random() * WORLD, rnd(1.5, 4), 0, 7); rg.fill(); }
     rg.globalCompositeOperation = 'destination-in'; rg.lineJoin = 'round'; tracePath(rg, tr); rg.strokeStyle = '#000'; rg.lineWidth = ROAD_W - 14; rg.stroke();
-    g.drawImage(rc, 0, 0);
-    if (rtex) { const ec = document.createElement('canvas'); ec.width = ec.height = WORLD; const eg = ec.getContext('2d'); eg.lineJoin = 'round';
+    g.drawImage(rc, 0, 0, WORLD, WORLD);
+    if (rtex) { const ec = document.createElement('canvas'); ec.width = ec.height = WORLD * sc; const eg = ec.getContext('2d'); eg.scale(sc, sc); eg.lineJoin = 'round';
       tracePath(eg, tr); eg.strokeStyle = 'rgba(0,0,20,.28)'; eg.lineWidth = ROAD_W - 14; eg.stroke();
-      eg.globalCompositeOperation = 'destination-out'; eg.filter = 'blur(7px)'; tracePath(eg, tr); eg.strokeStyle = '#000'; eg.lineWidth = ROAD_W - 40; eg.stroke();
-      g.drawImage(ec, 0, 0);
+      eg.globalCompositeOperation = 'destination-out'; eg.filter = 'blur(' + 7 * sc + 'px)'; tracePath(eg, tr); eg.strokeStyle = '#000'; eg.lineWidth = ROAD_W - 40; eg.stroke();
+      g.drawImage(ec, 0, 0, WORLD, WORLD);
       tracePath(g, tr); g.setLineDash([34, 44]); g.strokeStyle = 'rgba(0,0,30,.35)'; g.lineWidth = 10; g.stroke(); g.setLineDash([]); }
     tracePath(g, tr); g.strokeStyle = 'rgba(255,255,255,.07)'; g.lineWidth = ROAD_W * .45; g.stroke();
     tracePath(g, tr);
@@ -235,28 +263,7 @@ function buildTrack(idx) {
       for (const o of [-12, 2, 16]) { g.beginPath(); g.moveTo(o - 8, -15); g.lineTo(o + 4, 0); g.lineTo(o - 8, 15); g.stroke(); }
       g.restore();
     });
-    tr.tex = new Uint32Array(g.getImageData(0, 0, WORLD, WORLD).data.buffer);
-    { const mk = n => { const m = document.createElement('canvas'); m.width = m.height = n; const q = m.getContext('2d', { willReadFrequently: true }); q.imageSmoothingQuality = 'high'; q.drawImage(c, 0, 0, n, n); return new Uint32Array(q.getImageData(0, 0, n, n).data.buffer); };
-      tr.tex2 = mk(WORLD / 2); tr.tex4 = mk(WORLD / 4); } // 遠景用的縮小版
-    tr.outCol = tr.tex[0];
-    // 路面遮罩 (512 格)
-    const mc = document.createElement('canvas'); mc.width = mc.height = 512;
-    const mg = mc.getContext('2d'); mg.scale(.25, .25); mg.lineJoin = 'round';
-    tracePath(mg, tr); mg.strokeStyle = '#fff'; mg.lineWidth = ROAD_W + 14; mg.stroke();
-    if (tr.short) { mg.beginPath(); mg.moveTo(tr.short.ax, tr.short.ay); mg.lineTo(tr.short.bx, tr.short.by); mg.lineWidth = ROAD_W * .5 + 12; mg.stroke(); }
-    const md = mg.getImageData(0, 0, 512, 512).data; tr.mask = new Uint8Array(512 * 512);
-    for (let i = 0; i < 512 * 512; i++) tr.mask[i] = md[i * 4 + 3] > 128 ? 1 : 0;
-    // 裝飾
-    tr.decorList = [];
-    if (tr.short) { const sh = tr.short, L = Math.hypot(sh.bx - sh.ax, sh.by - sh.ay), ux = (sh.bx - sh.ax) / L, uy = (sh.by - sh.ay) / L;
-      for (const [t, sd] of [[.22, 1], [.78, -1]]) tr.decorList.push({ x: sh.ax + ux * L * t - uy * sd * ROAD_W * .55, y: sh.ay + uy * L * t + ux * sd * ROAD_W * .55, img: emojiSprite('路標'), size: 62 }); }
-    for (let tries = 0; tries < 900 && tr.decorList.length < 150; tries++) {
-      const x = rnd(40, WORLD - 40), y = rnd(40, WORLD - 40); let ok = true;
-      for (let a = 0; a < 8 && ok; a++) if (maskAt(tr, x + Math.cos(a * .785) * 70, y + Math.sin(a * .785) * 70)) ok = false;
-      if (ok && !maskAt(tr, x, y)) { const e = tr.decor[(Math.random() * tr.decor.length) | 0]; tr.decorList.push({ x, y, img: emojiSprite(e), size: rnd(55, 100) * ('🌻🍄🐚🦀🧊🧁🥚🐠🎃🌾💰🌺🐒🦜'.includes(e) ? .5 : 1.1) }); }
-    }
-  }
-  T = tr;
+    return c;
 }
 function shade(hex, amt) {
   const n = parseInt(hex.slice(1), 16), f = v => clamp(Math.round(v + amt * 2.55), 0, 255);
@@ -1056,7 +1063,7 @@ function skid(k) {
   k.sk = p; skDirty = true;
 }
 function buildStruct(tr) {
-  const lamps = [], V = [], I = [], N = tr.N, kc = hex3(KERB[tr.style] || '#e63946'), dark = ['night', 'space', 'cave'].includes(tr.style);
+  const lamps = [], shadow = [], V = [], I = [], N = tr.N, kc = hex3(KERB[tr.style] || '#e63946'), dark = ['night', 'space', 'cave'].includes(tr.style);
   const quad = (a, b, c, d, col, n, da, db) => { const q = V.length / 10; if (q > 65000) return; for (const [p, dd] of [[a, da], [b, db], [c, db], [d, da]]) V.push(p[0], p[1], p[2], col[0], col[1], col[2], n[0], n[1], n[2], dd); I.push(q, q + 1, q + 2, q, q + 2, q + 3); };
   const box = (cx, cy, z0, z1, hu, hv, ux, uy, col, dLen) => { // u = 橫向、v = 縱向
     const vx = -uy, vy = ux, P = (a, b, z) => [cx + ux * a * hu + vx * b * hv, cy + uy * a * hu + vy * b * hv, z], dd = dLen ? [0, dLen] : [-1, -1];
@@ -1082,7 +1089,8 @@ function buildStruct(tr) {
   for (const fr of [.2, .4, .6, .8]) {
     const i = Math.floor(N * fr), ux = -tr.ty[i], uy = tr.tx[i], po = ROAD_W / 2 + 28, x = tr.wx[i], y = tr.wy[i];
     if (!clear(x + ux * po, y + uy * po) || !clear(x - ux * po, y - uy * po)) continue;
-    for (const sg of [-1, 1]) box(x + ux * po * sg, y + uy * po * sg, 0, 62, 5, 5, ux, uy, kc);
+    for (const sg of [-1, 1]) { box(x + ux * po * sg, y + uy * po * sg, 0, 62, 5, 5, ux, uy, kc); shadow.push([x + ux * po * sg, y + uy * po * sg, x + ux * po * sg - 38, y + uy * po * sg - 27, 11]); }
+    shadow.push([x - ux * po - 35, y - uy * po - 25, x + ux * po - 35, y + uy * po - 25, 12]);
     box(x, y, 50, 62, po + 5, 5, ux, uy, kc, (po + 5) * 2);
   }
   // 彎道護欄：急彎外側的黃黑相間矮牆（只是裝飾，不會撞到）
@@ -1091,6 +1099,7 @@ function buildStruct(tr) {
     const sg = cr > 0 ? -1 : 1, o = ROAD_W / 2 + 22, E = (q, oo, z) => [tr.wx[q] - tr.ty[q] * oo * sg, tr.wy[q] + tr.tx[q] * oo * sg, z];
     const p = E(i, o, 0), p2 = E(j, o, 0); if (!clear(p[0], p[1]) || !clear(p2[0], p2[1])) continue;
     const col = (i >> 1) & 1 ? [1, .78, .1] : [.16, .16, .2], nx = -tr.ty[i] * sg, ny = tr.tx[i] * sg;
+    shadow.push([E(i, o + 2, 0)[0] - 6, E(i, o + 2, 0)[1] - 4, E(j, o + 2, 0)[0] - 6, E(j, o + 2, 0)[1] - 4, 11]);
     quad(E(i, o, 0), E(j, o, 0), E(j, o, 13), E(i, o, 13), col, [-nx, -ny, 0], -1, -1);
     quad(E(i, o + 4, 0), E(j, o + 4, 0), E(j, o + 4, 13), E(i, o + 4, 13), col, [nx, ny, 0], -1, -1);
     quad(E(i, o, 13), E(j, o, 13), E(j, o + 4, 13), E(i, o + 4, 13), col, [0, 0, 1], -1, -1);
@@ -1098,11 +1107,12 @@ function buildStruct(tr) {
   // 路燈：沿路左右交錯
   for (let i = 7, q = 0; i < N; i += 14, q++) {
     const sg = q & 1 ? 1 : -1, o = ROAD_W / 2 + 36, x = tr.wx[i] - tr.ty[i] * o * sg, y = tr.wy[i] + tr.tx[i] * o * sg; if (!clear(x, y)) continue;
+    shadow.push([x, y, x - 17, y - 12, 4]);
     lamps.push([tr.wx[i] - tr.ty[i] * (o - 40) * sg, tr.wy[i] + tr.tx[i] * (o - 40) * sg]);
     box(x, y, 0, 25, 1.3, 1.3, 1, 0, [.36, .39, .47]); box(x, y, 25, 30, 3.2, 3.2, 1, 0, dark ? [1.25, 1.1, .7] : [.98, .96, .88]);
     const q0 = V.length / 10 - 24; for (let k = q0; k < q0 + 24; k++) V[k * 10 + 6] = V[k * 10 + 7] = V[k * 10 + 8] = 0; // 燈罩自己發光，不吃光影
   }
-  return { v: new Float32Array(V), i: new Uint16Array(I), lamps };
+  return { v: new Float32Array(V), i: new Uint16Array(I), lamps, shadow };
 }
 let GL = null, glc = null, glU = null, glTex = null, glSrc = null, glBad = false, useGL = true, glN = 0, hOn = false;
 // 地形高度：每條賽道一組平緩的山丘，世界邊緣降到 0
@@ -1245,19 +1255,24 @@ function glGround(v, hzY) { // 回傳 true 表示已經畫到主畫布
   gl.viewport(0, 0, gw, gh);
   gl.useProgram(glP); gl.bindBuffer(gl.ARRAY_BUFFER, glB.b); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, glB.ib); gl.enableVertexAttribArray(glB.loc); gl.vertexAttribPointer(glB.loc, 2, gl.FLOAT, false, 0, 0);
   if (glSrc !== T.tex) {
-    { const st = buildStruct(T); gl.bindBuffer(gl.ARRAY_BUFFER, glS.vb); gl.bufferData(gl.ARRAY_BUFFER, st.v, gl.STATIC_DRAW); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, glS.ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, st.i, gl.STATIC_DRAW); glS.n = st.i.length; glS.lamps = st.lamps;
+    { const st = buildStruct(T); gl.bindBuffer(gl.ARRAY_BUFFER, glS.vb); gl.bufferData(gl.ARRAY_BUFFER, st.v, gl.STATIC_DRAW); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, glS.ib); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, st.i, gl.STATIC_DRAW); glS.n = st.i.length; glS.lamps = st.lamps; glS.shadow = st.shadow;
       gl.bindBuffer(gl.ARRAY_BUFFER, glB.b); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, glB.ib); } // 換賽道時把地面貼圖上傳到顯示卡
     // 把「是不是賽道」放進貼圖的透明度（賽道 = 255），著色器用它決定哪裡要有水波、岩漿光等效果
-    const px = new Uint8Array(T.tex.buffer.slice(0)), mk = T.mask, R = 4, row = new Uint8Array(512 * 512), dil = new Uint8Array(512 * 512);
+    const sc = !lowQ && gl.getParameter(gl.MAX_TEXTURE_SIZE) >= 4096 ? 2 : 1, G = WORLD * sc, sh = sc === 2 ? 3 : 2, hc = paintTrack(T, sc), hg = hc.getContext('2d');
+    if (!lowQ && !['night', 'space', 'cave'].includes(T.style)) { // 拱門、護欄、路燈在地上的影子（方向和其他物件的影子一致）
+      hg.save(); hg.filter = 'blur(' + 4 * sc + 'px)'; hg.strokeStyle = 'rgba(0,0,25,.3)'; hg.lineCap = 'round';
+      for (const wd of [4, 11, 12]) { hg.lineWidth = wd; hg.beginPath(); for (const q of glS.shadow) if (q[4] === wd) { hg.moveTo(q[0], q[1]); hg.lineTo(q[2], q[3]); } hg.stroke(); }
+      hg.restore(); }
+    const px = new Uint8Array(hg.getImageData(0, 0, G, G).data.buffer), mk = T.mask, R = 4, row = new Uint8Array(512 * 512), dil = new Uint8Array(512 * 512);
     for (let y = 0; y < 512; y++) { let run = 0; for (let x = 0; x < 512 + R; x++) { if (x < 512 && mk[y * 512 + x]) run = 2 * R + 1; if (run > 0 && x >= R) row[y * 512 + x - R] = 1; run--; } }
     for (let x = 0; x < 512; x++) { let run = 0; for (let y = 0; y < 512 + R; y++) { if (y < 512 && row[y * 512 + x]) run = 2 * R + 1; if (run > 0 && y >= R) dil[(y - R) * 512 + x] = 1; run--; } }
     // 透明度三段：255 = 路面內側、128 = 路緣一帶、0 = 賽道外
-    const ic = document.createElement('canvas'); ic.width = ic.height = WORLD; const ig = ic.getContext('2d', { willReadFrequently: true }); ig.lineJoin = 'round'; tracePath(ig, T); ig.strokeStyle = '#000'; ig.lineWidth = ROAD_W - 26; ig.stroke();
-    const idat = ig.getImageData(0, 0, WORLD, WORLD).data;
-    for (let y = 0, o = 3; y < WORLD; y++) { const ro = (y >> 2) << 9; for (let x = 0; x < WORLD; x++, o += 4) px[o] = idat[o] > 128 ? 255 : dil[ro + (x >> 2)] ? 128 : 0; }
-    if (['night', 'space', 'cave'].includes(T.style) && !lowQ) for (const [lx, ly] of glS.lamps) { // 路燈在地上照出柔和的暖色光圈：固定不閃、邊緣漸淡、亮度壓低
-      const R = 100, x0 = Math.max(0, lx - R | 0), x1 = Math.min(WORLD - 1, lx + R | 0), y0 = Math.max(0, ly - R | 0), y1 = Math.min(WORLD - 1, ly + R | 0);
-      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const d = Math.hypot(x - lx, y - ly) / R; if (d >= 1) continue; const f = (1 - d * d) * (1 - d * d), o = (y * WORLD + x) * 4;
+    const ic = document.createElement('canvas'); ic.width = ic.height = G; const ig = ic.getContext('2d', { willReadFrequently: true }); ig.scale(sc, sc); ig.lineJoin = 'round'; tracePath(ig, T); ig.strokeStyle = '#000'; ig.lineWidth = ROAD_W - 26; ig.stroke();
+    const idat = ig.getImageData(0, 0, G, G).data;
+    for (let y = 0, o = 3; y < G; y++) { const ro = (y >> sh) << 9; for (let x = 0; x < G; x++, o += 4) px[o] = idat[o] > 128 ? 255 : dil[ro + (x >> sh)] ? 128 : 0; }
+    if (['night', 'space', 'cave'].includes(T.style) && !lowQ) for (const [lx0, ly0] of glS.lamps) { const lx = lx0 * sc, ly = ly0 * sc; // 路燈在地上照出柔和的暖色光圈：固定不閃、邊緣漸淡、亮度壓低
+      const R = 100 * sc, x0 = Math.max(0, lx - R | 0), x1 = Math.min(G - 1, lx + R | 0), y0 = Math.max(0, ly - R | 0), y1 = Math.min(G - 1, ly + R | 0);
+      for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) { const d = Math.hypot(x - lx, y - ly) / R; if (d >= 1) continue; const f = (1 - d * d) * (1 - d * d), o = (y * G + x) * 4;
         px[o] = Math.min(255, px[o] + 62 * f); px[o + 1] = Math.min(255, px[o + 1] + 46 * f); px[o + 2] = Math.min(255, px[o + 2] + 20 * f); }
     }
     const rI = RIMG[T.style], gI = GIMG[T.style], det = imgOK(rI) && imgOK(gI) && rI.naturalWidth === 256 && gI.naturalWidth === 512;
@@ -1265,7 +1280,7 @@ function glGround(v, hzY) { // 回傳 true 表示已經畫到主畫布
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, glTex);
     gl.uniform1i(glU.uR, 1); gl.uniform1i(glU.uG, 2); gl.uniform1f(glU.uDet, det ? 1 : 0);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, WORLD, WORLD, 0, gl.RGBA, gl.UNSIGNED_BYTE, px); gl.generateMipmap(gl.TEXTURE_2D); glSrc = T.tex;
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, G, G, 0, gl.RGBA, gl.UNSIGNED_BYTE, px); gl.generateMipmap(gl.TEXTURE_2D); glSrc = T.tex;
     gl.uniform1f(glU.uFx, { sea: 1, ocean: 1, lava: 2, snow: 3, xmas: 3, cloud: 4, skyport: 4 }[T.style] || 0);
     const o = T.outCol, fg = hex3(T.sky[1]);
     gl.uniform3f(glU.uOut, (o & 255) / 255, (o >> 8 & 255) / 255, (o >> 16 & 255) / 255); gl.uniform3f(glU.uFog, fg[0], fg[1], fg[2]);
