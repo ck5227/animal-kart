@@ -1759,6 +1759,12 @@ const fmtT = t => Math.floor(t / 60) + ':' + (t % 60).toFixed(2).padStart(5, '0'
 function drawResults() {
   const u = CH / 100;
   ctx.fillStyle = 'rgba(8,14,40,.78)'; ctx.fillRect(0, 0, CW, CH);
+  if (karts.some(k => k.human >= 0 && k.place === 1)) { // 玩家拿第一名：背景放柔和的煙火（慢慢綻放、淡淡的，不閃）
+    for (let b = 0; b < 3; b++) { const tt = gTime / 2.8 + b / 3, c = Math.floor(tt), q = tt - c, hsh = n => { const x = Math.sin((c * 3 + b) * 12.9898 + n * 78.233) * 43758.5453; return x - Math.floor(x); };
+      const fx = CW * (.12 + hsh(1) * .76), fy = CH * (.14 + hsh(2) * .3), R = u * (9 + hsh(3) * 7) * (1 - Math.pow(1 - q, 3));
+      ctx.globalAlpha = .5 * Math.sin(Math.min(1, q * 1.15) * Math.PI); ctx.fillStyle = 'hsl(' + hsh(4) * 360 + ',85%,78%)';
+      for (let i = 0; i < 26; i++) { const an = i / 26 * 6.283 + hsh(5) * 6, r2 = R * (i & 1 ? 1 : .62); ctx.beginPath(); ctx.arc(fx + Math.cos(an) * r2, fy + Math.sin(an) * r2 + q * q * u * 3, u * (.55 - q * .25), 0, 7); ctx.fill(); } }
+    ctx.globalAlpha = 1; }
   txt(cup.on ? '🏆 第 ' + (cup.race + 1) + ' 場：' + T.name + ' 🏆' : starMode ? '🏆 星星收集賽結果 🏆' : battle ? '🏆 對戰結果 🏆' : '🏆 比賽結果 🏆', CW / 2, u * 11, cup.on ? u * 6.5 : u * 8, '#ffd94a');
   if (!battle && bestT[T.name]) txt(newRec ? '⭐ 新紀錄！' + newRec.char.n + ' ' + fmtT(bestT[T.name]) + ' ⭐' : T.name + ' 最佳紀錄 ' + fmtT(bestT[T.name]), CW / 2, u * 17.6, u * 3.2, newRec ? 'hsl(' + ((gTime * 200) % 360) + ',100%,75%)' : '#cfe', 'center', !!newRec);
   if (newStick.length) txt('⭐ 達成：' + newStick.join('、') + ' ⭐', CW / 2, u * 85.6, Math.min(u * 3.4, CW * .9 / (newStick.join('、').length + 8)), 'hsl(' + ((gTime * 200) % 360) + ',100%,78%)');
