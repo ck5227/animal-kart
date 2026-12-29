@@ -1206,7 +1206,11 @@ void main(){
       c = mix(c, vec3(1.), smoothstep(.45, .8, cl) * .3 * off);
     }
   }
+  if (uFx < .5) c *= 1. + (n(w * .0055 + vec2(uTime * .33, uTime * .21)) - .5) * .12 * off; // 風吹過草地、沙地的明暗帶，慢慢移動
   c *= 1. + ((n(w * 1.9) + n(w * 5.3)) * .5 - .5) * .13 * clamp(1. - st * 1.1, 0., 1.);
+  if (uNK < .5) { float rd = smoothstep(.62, .9, tx.a) * inside;
+    c += vec3(1., .97, .9) * rd * smoothstep(220., 1300., vZ) * .09; // 路面遠處的光澤
+    c *= mix(vec3(.94, .97, 1.05), vec3(1.05, 1.02, .95), clamp(vL, 0., 1.)); } // 向陽面偏暖、背陽面偏冷
   float s = n(w * .0035 + vec2(uTime * .025, uTime * .014)) * .65 + n(w * .009 - vec2(uTime * .02, 0.)) * .35;
   c *= 1. - uSh * smoothstep(.5, .72, s);
   c *= .74 + .35 * vL;
@@ -1223,20 +1227,20 @@ void main(){
     const p2 = gl.createProgram();
     gl.attachShader(p2, sh(gl.VERTEX_SHADER, `attribute vec3 a; attribute vec3 col; attribute vec3 nr; attribute float d;
 uniform vec4 uCam; uniform vec4 uP; uniform float uCZ, uWorld; uniform vec4 uH; uniform vec3 uHp;
-varying vec3 vC; varying float vZ; varying float vD; varying float vLt;
+varying vec3 vC; varying float vZ; varying float vD; varying float vLt; varying float vH;
 float hf(vec2 p){ float e = min(min(p.x, p.y), min(uWorld - p.x, uWorld - p.y)); float m = smoothstep(0., 160., e);
   return uH.x * m * (1. + sin(p.x * uH.y + uHp.x) * cos(p.y * uH.z + uHp.y) * .6 + sin((p.x + p.y) * uH.w + uHp.z) * .4); }
 void main(){
   float h = hf(a.xy) + a.z; vec2 r = a.xy - uCam.xy; float fz = dot(r, uCam.zw), lat = dot(r, vec2(-uCam.w, uCam.z));
-  vC = col; vZ = fz; vD = d; vLt = dot(nr, nr) < .01 ? -1. : dot(normalize(nr), normalize(vec3(.5, .35, .8)));
+  vC = col; vZ = fz; vD = d; vH = a.z; vLt = dot(nr, nr) < .01 ? -1. : dot(normalize(nr), normalize(vec3(.5, .35, .8)));
   gl_Position = vec4(lat * uP.w / (uP.x * .5), (1. - 2. * uP.z / uP.y) * fz - 2. * (uCZ - h) * uP.w / uP.y, (fz * 20006. - 240000.) / 19994., fz);
 }`));
     gl.attachShader(p2, sh(gl.FRAGMENT_SHADER, `precision highp float;
 uniform vec3 uFog; uniform float uAmb;
-varying vec3 vC; varying float vZ; varying float vD; varying float vLt;
+varying vec3 vC; varying float vZ; varying float vD; varying float vLt; varying float vH;
 void main(){
   vec3 c = vC; if (vD >= 0.) c = mix(c, vec3(1.), step(.5, fract(vD / 52.)));
-  if (vLt > -.5) c *= (.6 + .48 * max(vLt, 0.)) * uAmb;
+  if (vLt > -.5) c *= (.6 + .48 * max(vLt, 0.)) * uAmb * (.8 + .2 * smoothstep(0., 9., vH)) * mix(vec3(.95, .97, 1.04), vec3(1.04, 1.02, .96), max(vLt, 0.));
   c = mix(c, uFog, clamp((vZ - 420.) / 2600., 0., .38));
   gl_FragColor = vec4(c, 1.);
 }`));
