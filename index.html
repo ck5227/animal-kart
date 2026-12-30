@@ -782,7 +782,7 @@ function updateMenu(dv) {
     if (!p.ready) {
       if (s.p.left) stepChar(p, -1);
       if (s.p.right) stepChar(p, 1);
-      if (s.p.up || s.p.down) { p.auto = !p.auto; sfx.ui(); }
+      if (s.p.up || s.p.down) { const lv = ((p.auto ? p.help ? 2 : 1 : 0) + (s.p.up ? 1 : 2)) % 3; p.auto = lv > 0; p.help = lv > 1; sfx.ui(); } // 輔助：關 → 自動油門 → 油門＋轉彎
       if (s.p.confirm) { p.ready = true; sfx.pick(); }
       else if (s.p.back) { if (single) { menuStage = 'mode'; return; } players.splice(players.indexOf(p), 1); }
     } else if (s.p.back) p.ready = false;
@@ -793,6 +793,25 @@ function updateMenu(dv) {
 /* ---------------- 賽車邏輯 ---------------- */
 const NOIN = { steer: 0, accel: false, brake: false, drift: false, p: {} };
 let aiDrift = true;
+// 轉彎輔助：平常完全照玩家的方向，預測快要衝出賽道時才慢慢加入修正；想走捷徑時不攔
+function helpSteer(k, st) {
+  k.easeT = false;
+  if (battle || k.speed < 30 || k.spinT > 0 || k.airT > 0) return st;
+  const N = T.N, i = k.wi, lat = (k.x - T.wx[i]) * -T.ty[i] + (k.y - T.wy[i]) * T.tx[i], sh = T.short;
+  if (sh) {
+    const L = Math.hypot(sh.bx - sh.ax, sh.by - sh.ay) || 1, ux = (sh.bx - sh.ax) / L, uy = (sh.by - sh.ay) / L, dx = k.x - sh.ax, dy = k.y - sh.ay, t = dx * ux + dy * uy, off = Math.abs(dx * uy - dy * ux);
+    if (off < 45 && t > -30 && t < L + 30 && Math.abs(lat) > 45) return st; // 已經在捷徑上
+    if (i >= sh.i - 5 && i <= sh.i + 8) { // 車頭對著捷徑，或正往捷徑轉：放手讓玩家進去
+      const g = clamp(t + 70, 0, L), e = angDiff(Math.atan2(sh.ay + uy * g - k.y, sh.ax + ux * g - k.x), k.a);
+      if (Math.abs(st) > .3 ? Math.sign(st) === Math.sign(e) || Math.abs(e) < .15 : Math.abs(e) < .15) return st; }
+  }
+  const j = (i + 8) % N, px = k.x + Math.cos(k.a) * STEP * 8, py = k.y + Math.sin(k.a) * STEP * 8; // 照現在的方向，八步之後會在哪裡
+  const fut = (px - T.wx[j]) * -T.ty[j] + (py - T.wy[j]) * T.tx[j], q = clamp((Math.max(Math.abs(lat), Math.abs(fut)) - 20) / 28, 0, 1), w = q * q * (3 - 2 * q) * .96;
+  if (!w) return st;
+  const m = (i + 9) % N, d = angDiff(Math.atan2(T.wy[m] - k.y, T.wx[m] - k.x), k.a);
+  k.easeT = w > .6 && Math.abs(d) > .75 && k.speed > 140; // 太急的彎幫忙收一點油門
+  return clamp(st * (1 - w) + clamp(d * 2.6, -1, 1) * w, -1, 1);
+}
 function aiInput(k) {
   const N = T.N, ti = (k.wi + 9) % N;
   const txp = T.wx[ti] - T.ty[ti] * k.aiOff, typ = T.wy[ti] + T.tx[ti] * k.aiOff;
@@ -981,6 +1000,7 @@ function updateRace(ins, dt) {
     else if (k.human >= 0 && !k.finished) {
       const s = ins[k.human]; inp = s;
       if (players[k.human].auto) inp = Object.assign({}, s, { accel: !s.brake });
+      if (players[k.human].help) { inp = Object.assign({}, inp, { steer: helpSteer(k, s.steer) }); if (k.easeT) inp.brake = true; }
       k.maxMul = bestH - k.prog > 25 ? 1.06 : 1;
     } else {
       inp = aiInput(k);
@@ -1667,7 +1687,7 @@ function renderView(v, me, vi) {
   else if (v.msgT > 0) txt(v.msg, cx, cy, Math.min(u * 10, v.w * .88 / v.msg.length), '#ffd94a');
   if (raceT < 0) {
     const auto = players[vi].auto;
-    txt((humans[1] ? '玩家' + (vi + 1) + '：' : '') + (auto ? '自動油門，左右轉就好' : '按住下方鍵(A) 加速'), cx, v.y + v.h * .72, u * 3.8, '#fff');
+    txt((humans[1] ? '玩家' + (vi + 1) + '：' : '') + (players[vi].help ? '油門轉彎都有幫忙' : auto ? '自動油門，左右轉就好' : '按住下方鍵(A) 加速'), cx, v.y + v.h * .72, u * 3.8, '#fff');
     txt('小秘訣：數到 2 再按住加速，就會火箭起跑！', cx, v.y + v.h * .785, Math.min(u * 2.8, v.w * .036), '#ffd94a');
   }
   if (boltT > 0) { ctx.fillStyle = 'rgba(255,255,190,' + Math.min(.2, boltT * .5) + ')'; ctx.fillRect(v.x, v.y, v.w, v.h); }
@@ -1772,7 +1792,7 @@ function drawMenu(dv, pads) {
     const pim = ch.front || ch.sprite, pr = ch.front ? ch.far : ch.ar / ch.wr, ph = u * 18, pw = ph / pr;
     ctx.drawImage(pim, pc - pw / 2, u * 46.8 + Math.sin(gTime * 4 + i) * u * .5, pw, ph);
     txt((p.ready ? '' : '◀ ') + ch.n + (p.ready ? '' : ' ▶'), pc, u * 67, Math.min(u * 4, CW * .2 / (ch.n.length + 2.6)));
-    txt('自動油門：' + (p.auto ? '開 ✔' : '關') + (p.ready ? '' : ' (↑↓)'), pc, u * 71.8, u * 2.7, p.auto ? '#9f9' : '#dde');
+    txt('輔助：' + (p.help ? '油門＋轉彎' : p.auto ? '自動油門' : '關') + (p.ready ? '' : ' (↑↓)'), pc, u * 71.8, u * (p.help ? 2.3 : 2.5), p.auto ? '#9f9' : '#dde');
     if (p.ready) txt('準備好了 ✔', pc, u * 76.5, u * 3.8, '#6dff7a'); else txt('按 A 鍵準備', pc, u * 76.5, u * 3.2, '#ffd94a');
   }
   txt(single ? '選好角色按 A 鍵開始　·　B 鍵返回' : players.length < 2 ? '至少要兩位玩家：每個人按自己手把的 A 鍵加入　·　B 鍵返回' : '所有人都準備好就開始　·　B 鍵退出', CW / 2, u * 83.6, Math.min(u * 3.2, CW * .022));
