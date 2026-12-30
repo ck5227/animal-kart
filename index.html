@@ -793,6 +793,18 @@ function updateMenu(dv) {
 /* ---------------- 賽車邏輯 ---------------- */
 const NOIN = { steer: 0, accel: false, brake: false, drift: false, p: {} };
 let aiDrift = true;
+// 防止轉過頭（開輔助的玩家）：車頭比前方的路偏太多時，同方向再推也不會繼續轉；反方向永遠不擋
+function softSteer(k, st, lv, drift) {
+  if (lv > 1) st *= .8;
+  if (battle || !st || drift || k.driftDir) return st;
+  const N = T.N, i = k.wi, m = (i + 7) % N, sh = T.short;
+  if (sh) { // 走捷徑時不擋
+    const L = Math.hypot(sh.bx - sh.ax, sh.by - sh.ay) || 1, ux = (sh.bx - sh.ax) / L, uy = (sh.by - sh.ay) / L, dx = k.x - sh.ax, dy = k.y - sh.ay, t = dx * ux + dy * uy;
+    if (i >= sh.i - 5 && i <= sh.i + 8 || Math.abs(dx * uy - dy * ux) < 60 && t > -30 && t < L + 10) return st; }
+  const lat = (k.x - T.wx[i]) * -T.ty[i] + (k.y - T.wy[i]) * T.tx[i], back = Math.abs(lat) > 50 && Math.sign(st) !== Math.sign(lat) ? .5 : 0; // 從草地轉回賽道可以轉大一點
+  const over = Math.sign(st) * angDiff(k.a, Math.atan2(T.ty[m], T.tx[m])), lo = (lv > 1 ? .2 : .12) + back;
+  return st * (1 - clamp((over - lo) / .36, 0, 1));
+}
 // 轉彎輔助：平常完全照玩家的方向，預測快要衝出賽道時才慢慢加入修正；想走捷徑時不攔
 function helpSteer(k, st) {
   k.easeT = false;
@@ -1002,8 +1014,8 @@ function updateRace(ins, dt) {
     if (!going) { inp = NOIN; if (k.human >= 0) { const s = ins[k.human]; if (!s || !s.accel) k.rev = null; else if (k.rev === null) k.rev = raceT; } }
     else if (k.human >= 0 && !k.finished) {
       const s = ins[k.human]; inp = s;
-      if (players[k.human].auto) inp = Object.assign({}, s, { accel: !s.brake });
-      if (players[k.human].help) { inp = Object.assign({}, inp, { steer: helpSteer(k, s.steer) }); if (k.easeT) inp.brake = true; }
+      if (players[k.human].auto) inp = Object.assign({}, s, { accel: !s.brake, steer: softSteer(k, s.steer, players[k.human].help ? 2 : 1, s.drift) });
+      if (players[k.human].help) { inp = Object.assign({}, inp, { steer: helpSteer(k, inp.steer) }); if (k.easeT) inp.brake = true; }
       k.maxMul = bestH - k.prog > 25 ? 1.06 : 1;
     } else {
       inp = aiInput(k);
