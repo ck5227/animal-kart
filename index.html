@@ -622,6 +622,11 @@ const prevDev = {};
 // 任天堂排列的手把 A/B、X/Y 位置和 Xbox 排列相反：在選單按該手把的 SELECT（−）鍵可以對調，會記在瀏覽器裡
 let padSwap = {}; try { padSwap = JSON.parse(localStorage.getItem('ak_padswap') || '{}'); } catch (e) {}
 const prevSel = {};
+function rumble(k, ms, weak, strong) { // 手把輕輕震動（手把和瀏覽器有支援才會動）
+  const p = k.human >= 0 && players[k.human]; if (!p || p.dev.slice(0, 3) !== 'pad') return;
+  const g = getPads()[+p.dev[3]], a = g && g.vibrationActuator;
+  if (a && a.playEffect) try { const r = a.playEffect('dual-rumble', { duration: ms, weakMagnitude: weak, strongMagnitude: strong }); if (r && r.catch) r.catch(() => {}); } catch (e) {}
+}
 function getPads() { return navigator.getGamepads ? Array.from(navigator.getGamepads()) : []; }
 function blankIn() { const s = { steer: 0, p: {} }; for (const k of BOOLS) s[k] = false; for (const k of EDGE) s.p[k] = false; return s; }
 // 每個裝置（四支手把 + 兩組鍵盤）各自讀一份輸入
@@ -818,7 +823,7 @@ function spin(k) {
   if (k.out || k.ghostT > 0 || k.bigT > 0) return false; // 出局或幽靈狀態打不到
   if (k.shieldT > 0) { k.shieldT = 0; k.invT = 1; if (k.human >= 0) sfx.pop(); return true; } // 泡泡護盾擋一次
   k.nSpin = 1; k.spinT = 1; k.invT = 2.4; k.driftDir = 0; k.driftT = 0; k.boostT = 0; k.stars = Math.max(0, k.stars - 3);
-  if (k.human >= 0) sfx.hit();
+  if (k.human >= 0) { sfx.hit(); rumble(k, 260, .5, .55); }
   if (battle && !starMode && raceT > 0) { k.hearts--; if (k.hearts <= 0) { k.out = true; k.finished = true; k.time = raceT; k.item = null; outOrder.push(k);
     for (let q = 0; q < 24; q++) parts.push({ x: k.x + rnd(-8, 8), y: k.y + rnd(-8, 8), z: rnd(2, 10), vz: rnd(20, 60), life: .9, max: .9, size: rnd(4, 8), col: ['#ff4d6d', '#fff', '#ffd94a'][q % 3] }); } }
   return true;
@@ -881,7 +886,7 @@ function rollItem(k) {
   return pool[(Math.random() * pool.length) | 0];
 }
 function updateKart(k, inp, dt) {
-  k.invT = Math.max(0, k.invT - dt); k.boostT = Math.max(0, k.boostT - dt); k.rainbowT = Math.max(0, k.rainbowT - dt); k.hop = Math.max(0, k.hop - dt); k.shieldT = Math.max(0, k.shieldT - dt); k.tinyT = Math.max(0, k.tinyT - dt); k.hornT = Math.max(0, k.hornT - dt); k.ghostT = Math.max(0, k.ghostT - dt); k.waveT = Math.max(0, k.waveT - dt); k.bigT = Math.max(0, (k.bigT || 0) - dt); k.slowT = Math.max(0, (k.slowT || 0) - dt); k.useT = Math.max(0, (k.useT || 0) - dt);
+  k.invT = Math.max(0, k.invT - dt); if (k.boostT > (k.pbT || 0) + .3) rumble(k, 140, .35, .12); k.boostT = Math.max(0, k.boostT - dt); k.pbT = k.boostT; k.rainbowT = Math.max(0, k.rainbowT - dt); k.hop = Math.max(0, k.hop - dt); k.shieldT = Math.max(0, k.shieldT - dt); k.tinyT = Math.max(0, k.tinyT - dt); k.hornT = Math.max(0, k.hornT - dt); k.ghostT = Math.max(0, k.ghostT - dt); k.waveT = Math.max(0, k.waveT - dt); k.bigT = Math.max(0, (k.bigT || 0) - dt); k.slowT = Math.max(0, (k.slowT || 0) - dt); k.useT = Math.max(0, (k.useT || 0) - dt);
   if (k.spinT > 0) { k.spinT -= dt; k.speed *= Math.pow(.08, dt); inp = NOIN; }
   if (k.shipT > 0) { // 自動駕駛：朝前面幾格的賽道中心飛
     k.shipT -= dt; const j = (k.wi + 7) % T.N;
